@@ -17,6 +17,7 @@ import {
   newId,
   type OwnerId,
   type SessionId,
+  type ToolCallId,
   type TurnId,
 } from '../../src/domain/model/ids.js';
 import type { Message } from '../../src/domain/model/Message.js';
@@ -66,6 +67,35 @@ async function append(
   };
   await repos.messages.append(message);
   return message;
+}
+
+async function appendTool(
+  repos: InMemoryRepositories,
+  session: Session,
+  turnId: TurnId,
+  label: string,
+  content: string,
+) {
+  await repos.messages.append({
+    id: newId(),
+    threadId: session.threadId,
+    sessionId: session.id,
+    turnId,
+    role: 'tool',
+    author: 'system',
+    parts: [
+      {
+        type: 'tool_result',
+        toolCallId: newId<ToolCallId>(),
+        content,
+        isError: false,
+        toolName: 'desktop.inspect',
+        observation: { target: 'desktop:window:Calc', label },
+      },
+    ],
+    withdrawn: false,
+    createdAt: clock.now(),
+  });
 }
 
 describe('Compactor (S23)', () => {
@@ -264,7 +294,7 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
     expect(prompt).not.toContain('Question 5.');
   });
 
-  it('moves the watermark only past messages a summarize request saw', async () => {
+  it('moves the watermark one round per turn, and a later turn continues (#153)', async () => {
     const { repos, session } = await seed();
     for (let i = 0; i < 4; i++) {
       const t = newId<TurnId>();
@@ -273,37 +303,61 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
     }
     const openTurn = newId<TurnId>();
     await append(repos, session, 'user', 'The open request.', openTurn);
-    // Each exchange is ~230 characters; 300 fit one exchange per request, so four rounds cover all.
+    // Each exchange is ~230 characters; 300 fits one exchange per request.
     const model = new ScriptedProvider([
       { content: 'S1' },
       { content: 'S2' },
       { content: 'S3' },
       { content: 'S4' },
     ]);
+    const compactor = compactorWith(repos, model, { maxInputChars: 300 });
     const turn = Turn.create({
       id: openTurn,
       sessionId: session.id,
       source: 'user',
       createdAt: clock.now(),
     });
-    const transcript = await repos.messages.listBySession(session.id);
 
-    const result = await compactorWith(repos, model, { maxInputChars: 300 }).compactIfNeeded(
+    const first = await compactor.compactIfNeeded(
       session,
       turn,
-      transcript,
+      await repos.messages.listBySession(session.id),
       30,
     );
+    expect(model.requests).toHaveLength(1);
+    expect(first).toEqual({ summary: 'S1', count: 2 });
+    // A second step of the same turn does not summarize again.
+    const again = await compactor.compactIfNeeded(
+      (await repos.sessions.get(session.id))!,
+      turn,
+      await repos.messages.listBySession(session.id),
+      30,
+    );
+    expect(again).toBeUndefined();
+    expect(model.requests).toHaveLength(1);
 
-    expect(model.requests).toHaveLength(4);
-    const prompts = model.requests.map((r) => (r.messages[0]!.parts[0] as { text: string }).text);
-    prompts.forEach((p, i) => expect(p).toContain(`Old ${i}`));
-    // Each request folds into the summary so far.
-    expect(prompts[1]).toContain('S1');
-    expect(result).toEqual({ summary: 'S4', count: 8 });
+    const nextTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'The next request.', nextTurn);
+    const next = Turn.create({
+      id: nextTurn,
+      sessionId: session.id,
+      source: 'user',
+      createdAt: clock.now(),
+    });
+    const second = await compactor.compactIfNeeded(
+      (await repos.sessions.get(session.id))!,
+      next,
+      await repos.messages.listBySession(session.id),
+      30,
+    );
+    expect(model.requests).toHaveLength(2);
+    const prompt = (model.requests[1]!.messages[0]!.parts[0] as { text: string }).text;
+    expect(prompt).toContain('S1');
+    expect(prompt).toContain('Old 1');
+    expect(second?.count).toBe(4);
   });
 
-  it('stops where a summarize request failed, keeping the earlier rounds', async () => {
+  it('keeps the watermark when its one round fails (#153)', async () => {
     const { repos, session } = await seed();
     for (let i = 0; i < 3; i++) {
       const t = newId<TurnId>();
@@ -312,24 +366,24 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
     }
     const openTurn = newId<TurnId>();
     await append(repos, session, 'user', 'The open request.', openTurn);
-    const model = new ScriptedProvider([{ content: 'S1' }, { content: '' }]);
+    const model = new ScriptedProvider([{ content: '' }]);
     const turn = Turn.create({
       id: openTurn,
       sessionId: session.id,
       source: 'user',
       createdAt: clock.now(),
     });
-    const transcript = await repos.messages.listBySession(session.id);
 
     const result = await compactorWith(repos, model, { maxInputChars: 300 }).compactIfNeeded(
       session,
       turn,
-      transcript,
+      await repos.messages.listBySession(session.id),
       30,
     );
 
-    expect(result).toEqual({ summary: 'S1', count: 2 });
-    expect((await repos.sessions.get(session.id))!.summaryCount).toBe(2);
+    expect(result).toBeUndefined();
+    expect(model.requests).toHaveLength(1);
+    expect((await repos.sessions.get(session.id))!.summaryCount ?? 0).toBe(0);
   });
 });
 
@@ -622,3 +676,148 @@ class HangingProvider implements ModelProvider {
     return [];
   }
 }
+
+describe('Compactor: a desktop-like history (#153)', () => {
+  const router = (model: ScriptedProvider) =>
+    new ModelRouter(
+      new Map([[model.id, model]]),
+      { purposes: { chat: 'scripted/m' }, fallbacks: {} },
+      new ModelCatalog(),
+      LOG,
+    );
+
+  const turnOf = (session: Session, id: TurnId) =>
+    Turn.create({ id, sessionId: session.id, source: 'user', createdAt: clock.now() });
+
+  it('does not trigger on the message count when the window is known', async () => {
+    const { repos, session } = await seed();
+    const oldTurn = newId<TurnId>();
+    for (let i = 0; i < 60; i++) {
+      await append(repos, session, i % 2 === 0 ? 'user' : 'assistant', `Message ${i}.`, oldTurn);
+    }
+    const openTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'Open.', openTurn);
+    const model = new ScriptedProvider([]);
+    const compactor = new Compactor({
+      models: router(model),
+      sessions: repos.sessions,
+      clock,
+      log: LOG,
+    });
+
+    const transcript = await repos.messages.listBySession(session.id);
+    expect(
+      compactor.needsCompaction(transcript, { contextWindow: 1_048_576, maxMessages: 40 }),
+    ).toBe(false);
+  });
+
+  it('spends one summarize round per turn on a big desktop replay, with stub observations', async () => {
+    const { repos, session } = await seed();
+    const oldTurn = newId<TurnId>();
+    for (let i = 0; i < 40; i++) {
+      await appendTool(repos, session, oldTurn, `snapshot s${i} of Calc`, 'TREE '.repeat(2000));
+    }
+    const openTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'Open request.', openTurn);
+    const model = new ScriptedProvider([{ content: 'Short summary.' }]);
+    const compactor = new Compactor({
+      models: router(model),
+      sessions: repos.sessions,
+      clock,
+      log: LOG,
+      turnEvents: repos.turnEvents,
+    });
+    const turn = turnOf(session, openTurn);
+
+    const first = await compactor.compactIfNeeded(
+      session,
+      turn,
+      await repos.messages.listBySession(session.id),
+      { contextWindow: 20_000, maxMessages: 40 },
+    );
+    expect(model.requests).toHaveLength(1);
+    expect(first?.count).toBeLessThan(41);
+    const prompt = (model.requests[0]!.messages[0]!.parts[0] as { text: string }).text;
+    expect(prompt).toContain('Observation: snapshot s0 of Calc, superseded');
+    expect(prompt).not.toContain('TREE');
+
+    // A later step of the same turn does not summarize again.
+    const again = await compactor.compactIfNeeded(
+      (await repos.sessions.get(session.id))!,
+      turn,
+      await repos.messages.listBySession(session.id),
+      { contextWindow: 20_000, maxMessages: 40 },
+    );
+    expect(again).toBeUndefined();
+    expect(model.requests).toHaveLength(1);
+
+    const events = await repos.turnEvents.listByTurn(openTurn);
+    const summarize = events.find((event) => event.kind === 'summarize');
+    expect(summarize).toBeDefined();
+    expect(typeof summarize!.data.ms).toBe('number');
+    expect(summarize!.data.words).toBe(2);
+  });
+
+  it('re-asks once for a shorter summary and never stores a cut one', async () => {
+    const { repos, session } = await seed();
+    const oldTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'Old request. '.repeat(30), oldTurn);
+    await append(repos, session, 'assistant', 'Old answer.', oldTurn);
+    const openTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'The open request.', openTurn);
+    const long = 'word '.repeat(300);
+    const model = new ScriptedProvider([
+      { content: long, finishReason: 'length' },
+      { content: 'A short summary.' },
+    ]);
+    const compactor = new Compactor({
+      models: router(model),
+      sessions: repos.sessions,
+      clock,
+      log: LOG,
+      turnEvents: repos.turnEvents,
+    });
+    const turn = turnOf(session, openTurn);
+
+    const result = await compactor.compactIfNeeded(
+      session,
+      turn,
+      await repos.messages.listBySession(session.id),
+      30,
+    );
+    expect(model.requests).toHaveLength(2);
+    expect(result?.summary).toBe('A short summary.');
+    const second = (model.requests[1]!.messages[0]!.parts[0] as { text: string }).text;
+    expect(second).toContain('second attempt');
+  });
+
+  it('keeps the previous summary when both attempts are cut', async () => {
+    const { repos, session } = await seed();
+    const oldTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'Old request. '.repeat(30), oldTurn);
+    await append(repos, session, 'assistant', 'Old answer.', oldTurn);
+    const openTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'The open request.', openTurn);
+    const long = 'word '.repeat(300);
+    const model = new ScriptedProvider([
+      { content: long, finishReason: 'length' },
+      { content: long, finishReason: 'length' },
+    ]);
+    const compactor = new Compactor({
+      models: router(model),
+      sessions: repos.sessions,
+      clock,
+      log: LOG,
+    });
+
+    const result = await compactor.compactIfNeeded(
+      session,
+      turnOf(session, openTurn),
+      await repos.messages.listBySession(session.id),
+      30,
+    );
+    expect(result).toBeUndefined();
+    expect(model.requests).toHaveLength(2);
+    expect((await repos.sessions.get(session.id))!.summary).toBeUndefined();
+  });
+});

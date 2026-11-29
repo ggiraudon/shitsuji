@@ -186,6 +186,7 @@ export class Agent {
         sessions: options.repos.sessions,
         clock: options.clock,
         log: options.log,
+        turnEvents: options.repos.turnEvents,
       }),
       ...(contextWindow !== undefined && { contextWindow }),
     });
