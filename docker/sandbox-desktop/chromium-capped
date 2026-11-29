@@ -1,0 +1,12 @@
+#!/bin/sh
+# Chromium is a child of sandboxd, which keeps ambient setuid/setgid/setpcap/kill so it can start
+# commands as uid 1000. Chromium runs --no-sandbox inside the container, so a renderer exploit must
+# not find a capability to escalate with: drop the inheritable, ambient and bounding sets and turn
+# on no-new-privs, still as uid 1001, before exec. F09 explains why --no-sandbox is acceptable then.
+set -eu
+exec /usr/bin/setpriv \
+  --inh-caps=-all \
+  --ambient-caps=-all \
+  --bounding-set=-all \
+  --no-new-privs \
+  /usr/bin/chromium "$@"

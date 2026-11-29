@@ -92,9 +92,8 @@ if (!available) {
 
   await (async () => {
     if (!imageExists(SANDBOX_IMAGE)) {
-      if (!imageExists('shitsuji/sandbox')) {
-        docker(['build', '-f', 'docker/sandbox/Dockerfile', '-t', 'shitsuji/sandbox', '.']);
-      }
+      // A stale base tag broke S56 (PR #164): always rebuild the base before the desktop layer.
+      docker(['build', '-f', 'docker/sandbox/Dockerfile', '-t', 'shitsuji/sandbox', '.']);
       docker(['build', '-f', 'docker/sandbox-desktop/Dockerfile', '-t', SANDBOX_IMAGE, '.']);
     }
     docker(['network', 'create', network]);
@@ -163,61 +162,97 @@ if (!available) {
   })();
 
   describe('the browser in the desktop sandbox (F09, S57)', () => {
-    it('opens a context, navigates a fixture page and reads its title', async () => {
-      expect(sandbox.browser).toBeDefined();
-      expect(sandbox.browser!.cdp).toBe(true);
-      const session = await sandbox.browser!.open(asId<SessionId>('s57-test'), {
-        profile: 's57-test',
-      });
-      const page = await session.navigate(
-        'data:text/html,<title>Browser fixture</title><h1>Hello</h1>',
-      );
-      expect(page.title).toBe('Browser fixture');
-      expect(page.url.startsWith('data:text/html')).toBe(true);
-      expect(page.revision).toBe(1);
-      await session.close();
-    });
+    it(
+      'opens a context, navigates a fixture page and reads its title',
+      { timeout: 120_000 },
+      async () => {
+        expect(sandbox.browser).toBeDefined();
+        expect(sandbox.browser!.cdp).toBe(true);
+        const session = await sandbox.browser!.open(asId<SessionId>('s57-test'), {
+          profile: 's57-test',
+        });
+        const page = await session.navigate(
+          'data:text/html,<title>Browser fixture</title><h1>Hello</h1>',
+        );
+        expect(page.title).toBe('Browser fixture');
+        expect(page.url.startsWith('data:text/html')).toBe(true);
+        expect(page.revision).toBe(1);
+        await session.close();
+      },
+    );
 
-    it('captures the viewport with a stable frame hash, and closes the context', async () => {
-      const session = await sandbox.browser!.open(asId<SessionId>('s57-shot'));
-      await session.navigate('data:text/html,<title>Shot</title><body>square</body>');
-      const first = await session.screenshot();
-      const second = await session.screenshot();
-      expect(first.mediaType).toBe('image/png');
-      expect(first.width).toBeLessThanOrEqual(1280);
-      expect(first.originalWidth).toBe(1920);
-      expect(first.frameHash).toMatch(/^[a-f0-9]{64}$/);
-      // The same page twice is the same frame; S58 drops the duplicate before it costs tokens.
-      expect(second.frameHash).toBe(first.frameHash);
-      await session.close();
-      await expect(session.navigate('data:text/html,<title>Again</title>')).rejects.toThrow(
-        /No browser session/,
-      );
-    });
+    it(
+      'captures the viewport with a stable frame hash, and closes the context',
+      { timeout: 120_000 },
+      async () => {
+        const session = await sandbox.browser!.open(asId<SessionId>('s57-shot'));
+        await session.navigate('data:text/html,<title>Shot</title><body>square</body>');
+        const first = await session.screenshot();
+        const second = await session.screenshot();
+        expect(first.mediaType).toBe('image/png');
+        expect(first.width).toBeLessThanOrEqual(1280);
+        expect(first.originalWidth).toBe(1920);
+        expect(first.frameHash).toMatch(/^[a-f0-9]{64}$/);
+        // The same page twice is the same frame; S58 drops the duplicate before it costs tokens.
+        expect(second.frameHash).toBe(first.frameHash);
+        await session.close();
+        await expect(session.navigate('data:text/html,<title>Again</title>')).rejects.toThrow(
+          /No browser session/,
+        );
+      },
+    );
 
-    it('keeps the profile out of a command’s reach and exposes no CDP port', async () => {
-      const opened = await sandbox.browser!.open(asId<SessionId>('s57-profile'), {
-        profile: 's57-profile',
-      });
-      await opened.navigate('data:text/html,<title>Profiles</title>');
+    it(
+      'keeps the profile out of a command’s reach and exposes no CDP port',
+      { timeout: 120_000 },
+      async () => {
+        const opened = await sandbox.browser!.open(asId<SessionId>('s57-profile'), {
+          profile: 's57-profile',
+        });
+        await opened.navigate('data:text/html,<title>Profiles</title>');
 
-      const listProfiles = await run(sandbox, ['ls', '/data/browser-profiles']);
-      expect(listProfiles.code).not.toBe(0);
-      const readProfile = await run(sandbox, ['ls', '/data/browser-profiles/s57-profile']);
-      expect(readProfile.code).not.toBe(0);
+        const listProfiles = await run(sandbox, ['ls', '/data/browser-profiles']);
+        expect(listProfiles.code).not.toBe(0);
+        const readProfile = await run(sandbox, ['ls', '/data/browser-profiles/s57-profile']);
+        expect(readProfile.code).not.toBe(0);
 
-      const cdp = await run(sandbox, [
-        'curl',
-        '-sS',
-        '--max-time',
-        '2',
-        'http://127.0.0.1:9222/json/version',
-      ]);
-      expect(cdp.code).not.toBe(0);
+        const cdp = await run(sandbox, [
+          'curl',
+          '-sS',
+          '--max-time',
+          '2',
+          'http://127.0.0.1:9222/json/version',
+        ]);
+        expect(cdp.code).not.toBe(0);
 
-      const downloads = await run(sandbox, ['ls', '/workspace/downloads']);
-      expect(downloads.code).toBe(0);
-      await opened.close();
-    });
+        const downloads = await run(sandbox, ['ls', '/workspace/downloads']);
+        expect(downloads.code).toBe(0);
+        await opened.close();
+      },
+    );
+
+    it(
+      'drops every capability and sets no-new-privs on Chromium',
+      { timeout: 120_000 },
+      async () => {
+        const opened = await sandbox.browser!.open(asId<SessionId>('s57-caps'));
+        await opened.navigate('data:text/html,<title>Caps</title>');
+
+        const found = await run(sandbox, [
+          'sh',
+          '-c',
+          'for p in /proc/[0-9]*; do if grep -qi chrom "$p/comm" 2>/dev/null; then ' +
+            'echo PID:$p; grep -E "^(CapEff|CapPrm|CapAmb|CapBnd|NoNewPrivs):" "$p/status"; fi; done',
+        ]);
+        expect(found.code).toBe(0);
+        const caps = [...found.output.matchAll(/^Cap\w+:\s*([0-9a-f]+)$/gm)].map(
+          (match) => match[1]!,
+        );
+        expect(caps.length).toBeGreaterThan(0);
+        for (const value of caps) expect(Number.parseInt(value, 16)).toBe(0);
+        expect(found.output).toMatch(/^NoNewPrivs:\s*1$/m);
+        await opened.close();
+      },
+    );
   });
 }

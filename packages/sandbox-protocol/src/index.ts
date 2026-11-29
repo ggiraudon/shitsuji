@@ -559,19 +559,22 @@ const browserUrlSchema = z
   .min(1)
   .max(BROWSER_MAX_URL_LENGTH)
   .refine((value) => {
+    if (value === 'about:blank') return true;
     try {
-      new URL(value);
-      return true;
+      // Only the web and an inert data: page (the integration fixture). file:, chrome:, view-source:
+      // and javascript: would read the daemon's files or run in the page's origin.
+      return ['http:', 'https:', 'data:'].includes(new URL(value).protocol);
     } catch {
       return false;
     }
-  }, 'is not a URL');
+  }, 'must be http, https, data or about:blank');
 
 const browserSessionIdSchema = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^[a-zA-Z0-9._:-]+$/, 'has characters a session id cannot carry');
+  .regex(/^[a-zA-Z0-9._:-]+$/, 'has characters a session id cannot carry')
+  .refine((value) => value !== '.' && value !== '..', 'must name a session, not a folder');
 
 export const browserOpenRequestSchema = z
   .object({
@@ -581,6 +584,7 @@ export const browserOpenRequestSchema = z
     profile: z
       .string()
       .regex(/^[a-zA-Z0-9._-]{1,64}$/)
+      .refine((value) => value !== '.' && value !== '..', 'must name a profile, not a folder')
       .optional(),
   })
   .strict();

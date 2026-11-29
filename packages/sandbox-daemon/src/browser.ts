@@ -51,7 +51,7 @@ export interface BrowserServiceOptions {
   profilesRoot: string;
   /** Where a download lands; `/workspace/downloads` in Compose. */
   downloadsDir: string;
-  /** The Chromium binary, `/usr/bin/chromium` in the desktop image. */
+  /** The capability-dropping Chromium wrapper, `/usr/local/bin/chromium-capped` in the image. */
   chromiumPath: string;
   /** The X display Chromium draws on; Xvfb runs with `-ac`, so uid 1001 may connect. */
   display: string;
@@ -59,6 +59,22 @@ export interface BrowserServiceOptions {
   timeoutMs: number;
   /** Structured log; only warnings and lifecycle lines are written. */
   log: (level: 'info' | 'warn', message: string) => void;
+}
+
+/** Starts a persistent context; injectable so the deadline path can be tested without Chromium. */
+export type BrowserLauncher = (
+  profileDir: string,
+  options: Parameters<typeof chromium.launchPersistentContext>[1],
+) => Promise<BrowserContext>;
+
+/** The profile directory for a session, refusing anything that resolves outside the volume. */
+export function profileDirFor(root: string, sessionId: string, profile?: string): string {
+  const base = path.resolve(root);
+  const dir = path.resolve(base, profile ?? sessionId);
+  if (dir === base || !dir.startsWith(`${base}${path.sep}`)) {
+    throw new SandboxHttpError(400, 'invalid_request', 'That profile is outside the volume.');
+  }
+  return dir;
 }
 
 /** A page state as the daemon reports it. */
@@ -104,7 +120,12 @@ export class BrowserService {
   /** Chromium's XDG_RUNTIME_DIR; created 0700, as Chromium insists. */
   private readonly runtimeDir = '/tmp/runtime-sandboxd';
 
-  constructor(private readonly options: BrowserServiceOptions) {}
+  constructor(
+    private readonly options: BrowserServiceOptions,
+    /** How a context is started; a test injects a fake one. */
+    private readonly launcher: BrowserLauncher = (dir, options) =>
+      chromium.launchPersistentContext(dir, options),
+  ) {}
 
   /** True when the image has the Chromium binary; the base image does not. */
   get available(): boolean {
@@ -132,7 +153,7 @@ export class BrowserService {
     }
     const slot: SessionSlot = {
       sessionId,
-      profileDir: path.join(this.options.profilesRoot, profile ?? sessionId),
+      profileDir: profileDirFor(this.options.profilesRoot, sessionId, profile),
       revision: 0,
       url: 'about:blank',
       title: '',
@@ -248,7 +269,7 @@ export class BrowserService {
     fs.mkdirSync(slot.profileDir, { recursive: true, mode: 0o700 });
     fs.chmodSync(slot.profileDir, 0o700);
     try {
-      const context = await chromium.launchPersistentContext(slot.profileDir, {
+      const context = await this.launcher(slot.profileDir, {
         executablePath: this.options.chromiumPath,
         headless: false,
         viewport: { width: 1920, height: 1080 },
@@ -288,24 +309,35 @@ export class BrowserService {
     }
   }
 
-  /** Races one call against its deadline; a miss kills the browser, and the call is not repeated. */
+  /**
+   * Races one call against its deadline. On a miss the queue still waits for the abandoned work to
+   * settle, then kills whatever it created (a late launch), so a context installed after the caller
+   * was told "timeout" cannot stay alive. The call is never repeated.
+   */
   private async deadline<T>(slot: SessionSlot, work: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
-    const expired = new Promise<never>((_resolve, reject) => {
+    let expired = false;
+    const timeout = new SandboxHttpError(
+      503,
+      'internal',
+      `The browser did not answer within ${this.options.timeoutMs} ms.`,
+    );
+    const expiry = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        void this.kill(slot);
-        reject(
-          new SandboxHttpError(
-            503,
-            'internal',
-            `The browser did not answer within ${this.options.timeoutMs} ms.`,
-          ),
-        );
+        expired = true;
+        reject(timeout);
       }, this.options.timeoutMs);
       timer.unref?.();
     });
     try {
-      return await Promise.race([work, expired]);
+      return await Promise.race([work, expiry]);
+    } catch (error) {
+      if (!expired) throw error;
+      // Let the slow call finish first: a launch that lands after the deadline is killed here,
+      // before the queue moves on to the next call.
+      await work.catch(() => undefined);
+      await this.kill(slot);
+      throw timeout;
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -328,17 +360,18 @@ export class BrowserService {
     ]);
   }
 
-  /** The browser's environment: the daemon's, plus the display and the writable folders. */
+  /** The browser's minimal environment; never all of sandboxd's, which carries the token path. */
   private browserEnv(): Record<string, string> {
-    const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined) env[key] = value;
-    }
-    env.DISPLAY = this.options.display;
-    env.HOME = this.homeDir;
-    env.XDG_RUNTIME_DIR = this.runtimeDir;
-    env.TMPDIR = '/tmp';
-    return env;
+    return {
+      DISPLAY: this.options.display,
+      HOME: this.homeDir,
+      XDG_RUNTIME_DIR: this.runtimeDir,
+      TMPDIR: '/tmp',
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      LANG: 'C.UTF-8',
+      USER: 'sandboxd',
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/tmp/dbus-session',
+    };
   }
 
   /** What core sees after a call. */

@@ -46,7 +46,7 @@ export interface SandboxDaemonConfig {
   desktopA11yMaxLineBytes: number;
   /** Where Chromium keeps one profile directory per session (S57); uid 1001, mode 0700. */
   browserProfilesRoot: string;
-  /** The Chromium binary Playwright drives over a pipe (S57). */
+  /** The Chromium binary Playwright drives over a pipe; the wrapper drops every capability (S57). */
   chromiumPath: string;
   /** One browser call's deadline; a missed call kills the browser (S57). */
   browserTimeoutMs: number;
@@ -122,7 +122,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): SandboxDaem
     desktopA11yTimeoutMs: Number(env.SANDBOX_DESKTOP_A11Y_TIMEOUT_MS ?? 10_000),
     desktopA11yMaxLineBytes: Number(env.SANDBOX_DESKTOP_A11Y_MAX_LINE_BYTES ?? 2 * 1024 * 1024),
     browserProfilesRoot: env.SANDBOX_BROWSER_PROFILES ?? '/data/browser-profiles',
-    chromiumPath: env.SANDBOX_CHROMIUM ?? '/usr/bin/chromium',
+    chromiumPath: env.SANDBOX_CHROMIUM ?? '/usr/local/bin/chromium-capped',
     browserTimeoutMs: Number(env.SANDBOX_BROWSER_TIMEOUT_MS ?? 60_000),
     browserDownloadsDir: env.SANDBOX_BROWSER_DOWNLOADS ?? '/workspace/downloads',
   };

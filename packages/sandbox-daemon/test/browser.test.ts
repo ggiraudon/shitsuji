@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SerialQueue } from '../src/browser.js';
+import type { BrowserContext } from 'playwright-core';
+import { BrowserService, profileDirFor, SerialQueue } from '../src/browser.js';
 
 describe('the browser session queue (F09, S57)', () => {
   it('runs one job at a time, in the order they arrived', async () => {
@@ -33,5 +37,55 @@ describe('the browser session queue (F09, S57)', () => {
     });
     await expect(first).rejects.toThrow('timed out');
     await expect(queue.run(async () => 'next')).resolves.toBe('next');
+  });
+});
+
+describe('the browser profile folder (F09, S57)', () => {
+  it('stays under the profiles volume', () => {
+    const root = path.resolve('/data/browser-profiles');
+    expect(profileDirFor(root, 's1')).toBe(path.join(root, 's1'));
+    expect(profileDirFor(root, 's1', 'work')).toBe(path.join(root, 'work'));
+    expect(() => profileDirFor(root, '..')).toThrow(/outside the volume/);
+    expect(() => profileDirFor(root, '.')).toThrow(/outside the volume/);
+    expect(() => profileDirFor(root, 's1', '..')).toThrow(/outside the volume/);
+  });
+});
+
+describe('the browser deadline (F09, S57)', () => {
+  it('waits for an abandoned launch and kills the context it still creates', async () => {
+    let closed = false;
+    const page = {
+      goto: async () => undefined,
+      title: async () => 'Fixture',
+      viewportSize: () => ({ width: 1920, height: 1080 }),
+    };
+    const context = {
+      pages: () => [page],
+      newCDPSession: async () => ({}),
+      close: async () => {
+        closed = true;
+      },
+    } as unknown as BrowserContext;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-'));
+    const service = new BrowserService(
+      {
+        profilesRoot: root,
+        downloadsDir: path.join(root, 'downloads'),
+        chromiumPath: '/does/not/exist',
+        display: ':0',
+        timeoutMs: 5,
+        log: () => undefined,
+      },
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return context;
+      },
+    );
+    service.start();
+
+    await expect(service.open('s1')).rejects.toThrow(/did not answer/);
+    // The queue only moved on after the launcher settled; the late context is already closed.
+    expect(closed).toBe(true);
+    fs.rmSync(root, { recursive: true, force: true });
   });
 });
