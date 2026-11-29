@@ -252,9 +252,9 @@ const closeWindow = async (id: string): Promise<void> => {
 beforeAll(async () => {
   if (!available) return;
   if (!imageExists(SANDBOX_IMAGE)) {
-    if (!imageExists('shitsuji/sandbox')) {
-      docker(['build', '-f', 'docker/sandbox/Dockerfile', '-t', 'shitsuji/sandbox', '.']);
-    }
+    // Always rebuild the base when the desktop image has to be built: reusing an older
+    // shitsuji/sandbox tag is how the S56 run got a desktop image with a pre-S54 sandboxd (#149).
+    docker(['build', '-f', 'docker/sandbox/Dockerfile', '-t', 'shitsuji/sandbox', '.']);
     docker(['build', '-f', 'docker/sandbox-desktop/Dockerfile', '-t', SANDBOX_IMAGE, '.']);
   }
 

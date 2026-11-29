@@ -167,8 +167,8 @@ services:
     restart: 'no'
 
   # Builds the workspace-only base image the desktop layer starts FROM, and the gateway uses. It
-  # exits immediately; `sandbox` waits for it so a fresh `docker compose up --build` builds the base
-  # before the desktop image.
+  # exits immediately; its image is also the named build context of `sandbox`, so Compose builds it
+  # before the desktop image even with `docker compose build` (#149).
   sandbox-base:
     image: shitsuji/sandbox
     build:
@@ -192,6 +192,13 @@ services:
     build:
       context: .
       dockerfile: docker/sandbox-desktop/Dockerfile
+      # The desktop image starts FROM the base built by sandbox-base. Passing it as a named build
+      # context makes Compose build the base first, instead of racing it and baking a stale
+      # shitsuji/sandbox tag into the desktop image (#149).
+      additional_contexts:
+        sandbox-base: service:sandbox-base
+      args:
+        SANDBOX_BASE: sandbox-base
     init: true
     pids_limit: 2048
     mem_limit: 6g

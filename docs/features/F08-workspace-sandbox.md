@@ -249,8 +249,9 @@ sandbox:
     SCREEN: 1920x1080x24              # the desktop display (F10)
 ```
 
-The base image is still built separately: the desktop Dockerfile is `FROM shitsuji/sandbox`, and Compose
-has a `sandbox-base` service that builds that tag before the `sandbox` service. The extra desktop
+The base image is still built separately: the desktop Dockerfile starts from it, and Compose passes the
+`sandbox-base` service's image as a **named build context** (`additional_contexts`), so the desktop
+build waits for the base even under a plain `docker compose build` (#149). The extra desktop
 processes, their uids and their ports belong to [F10](F10-desktop.md).
 
 Core is **not** on the `sandbox` network (S48): a small `sandboxd-gateway` relay, on `internal` and
