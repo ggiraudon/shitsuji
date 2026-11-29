@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@shitsuji/sandbox-protocol": "workspace:*",
+    "playwright-core": "^1.65.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {

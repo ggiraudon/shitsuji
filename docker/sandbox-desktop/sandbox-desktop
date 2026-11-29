@@ -27,6 +27,13 @@ chmod 0700 "$VNC_DIR"
 mkdir -p /tmp/runtime-agent /tmp/.X11-unix /tmp/.ICE-unix
 chown 1000:1000 /tmp/runtime-agent
 chmod 0700 /tmp/runtime-agent
+
+# Browser profiles: one directory per session under the browser-profiles volume (F09, S57). uid 1001
+# owns the root and mode 0700 keeps commands (uid 1000) out of it, like the VNC folder.
+BROWSER_DIR="${SANDBOX_BROWSER_PROFILES:-/data/browser-profiles}"
+mkdir -p "$BROWSER_DIR"
+chown 1001:1000 "$BROWSER_DIR"
+chmod 0700 "$BROWSER_DIR"
 # Xvfb and the XFCE session run as uid 1000 and cannot create these directories on a fresh tmpfs.
 chown root:root /tmp/.X11-unix /tmp/.ICE-unix
 chmod 1777 /tmp/.X11-unix /tmp/.ICE-unix
