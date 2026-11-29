@@ -330,6 +330,7 @@ export class ExecuteMiddleware implements ToolMiddleware {
         content: output.content,
         data: output.data,
         ...(output.images?.length && { images: output.images }),
+        ...(output.observation && { observation: output.observation }),
       };
     } catch (error) {
       inv.ctx.log.warn('Tool threw', { tool: inv.tool.name, error: serializeError(error) });

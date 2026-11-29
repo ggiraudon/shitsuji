@@ -6,6 +6,7 @@ import type {
   MessageAuthor,
   MessageRole,
   ToolCall,
+  ToolObservation,
 } from '../../domain/model/Message.js';
 import type { Session } from '../../domain/model/Session.js';
 import type { Turn } from '../../domain/model/Turn.js';
@@ -301,7 +302,9 @@ export class TurnRunner {
             toolCallId: call.id,
             content: result.content,
             isError: result.isError,
+            toolName: call.name,
             ...(result.images?.length && { images: result.images }),
+            ...(result.observation && { observation: result.observation }),
           },
         ]);
       }
@@ -486,6 +489,8 @@ export class TurnRunner {
     files: OutboundFile[];
     /** Images the tool staged for the model, by reference. */
     images?: ToolImage[];
+    /** The target this result observed, when the tool marked one (#153). */
+    observation?: ToolObservation;
   }> {
     const { events, log } = this.deps;
     const meta = {
@@ -519,6 +524,7 @@ export class TurnRunner {
       isError: !ok,
       files: outboundFiles(outcome),
       ...(outcome.images?.length && { images: outcome.images }),
+      ...(outcome.kind === 'ok' && outcome.observation && { observation: outcome.observation }),
     };
   }
 
