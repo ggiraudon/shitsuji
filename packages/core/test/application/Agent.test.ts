@@ -244,7 +244,13 @@ describe('Agent', () => {
     expect(reply).toBe('It is 42.');
     const toolMessage = llm.requests[1]!.messages.find((m) => m.role === 'tool');
     expect(toolMessage!.parts).toEqual([
-      { type: 'tool_result', toolCallId: 'c1', content: '42', isError: false },
+      {
+        type: 'tool_result',
+        toolCallId: 'c1',
+        content: '42',
+        isError: false,
+        toolName: 'math.evaluate',
+      },
     ]);
     const stored = await repos.messages.listBySession(sessionId);
     expect(stored.map((m) => [m.role, m.author, m.parts.map((p) => p.type).join('+')])).toEqual([

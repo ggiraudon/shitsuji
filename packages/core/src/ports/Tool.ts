@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { ToolObservation } from '../domain/model/Message.js';
 import type { EventBus } from './EventBus.js';
 import type { Logger } from './Logger.js';
 import type { ToolSpec } from './ModelProvider.js';
@@ -107,6 +108,12 @@ export interface ToolOutput {
   data?: Record<string, unknown>;
   /** Images the model should see, by reference; never inline bytes. */
   images?: ToolImage[];
+  /**
+   * Marks this result as a look at a target (a desktop window or app, later a browser session).
+   * The context builder sends only the latest observation per target in full; older ones become
+   * `label, superseded`, while the stored transcript keeps everything (#153).
+   */
+  observation?: ToolObservation;
 }
 
 /**
@@ -123,6 +130,8 @@ export type ToolOutcome =
       data?: Record<string, unknown>;
       /** Images for the model to see, by reference; never inline bytes. */
       images?: ToolImage[];
+      /** The target this result observed; older ones are stubbed in the model context (#153). */
+      observation?: ToolObservation;
     }
   | {
       /** The call did not produce a usable result. */

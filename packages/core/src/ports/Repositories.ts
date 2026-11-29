@@ -132,7 +132,8 @@ export interface MessageRepository {
  * What a turn event records: a model call and its usage, a model failure, the start and end of a tool
  * call (with its redacted arguments and trust basis), or a free note.
  */
-export type TurnEventKind = 'model_call' | 'model_error' | 'tool_start' | 'tool_end' | 'note';
+export type TurnEventKind =
+  'model_call' | 'model_error' | 'tool_start' | 'tool_end' | 'note' | 'summarize';
 
 /** An append-only record of what happened during a turn, for receipts and debugging (redacted). */
 export interface TurnEvent {

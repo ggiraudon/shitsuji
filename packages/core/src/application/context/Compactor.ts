@@ -6,8 +6,13 @@ import type { Turn } from '../../domain/model/Turn.js';
 import type { SessionId, TurnId } from '../../domain/model/ids.js';
 import type { Clock } from '../../ports/Clock.js';
 import type { Logger } from '../../ports/Logger.js';
-import type { SessionRepository } from '../../ports/Repositories.js';
+import type { SessionRepository, TurnEventRepository } from '../../ports/Repositories.js';
 import type { ModelRouter } from '../models/ModelRouter.js';
+
+/** The most words a summarise reply may have; a longer one is re-asked once (#153). */
+const SUMMARY_WORDS = 200;
+/** How much of a tool result the summarise prompt keeps; trees are not worth carrying (#153). */
+const TOOL_HEAD_CHARS = 300;
 
 /** A fresh summary of the older transcript and how many of its messages it covers. */
 export interface Compaction {
@@ -44,8 +49,12 @@ export interface CompactorDeps {
   maxInputChars?: number;
   /** Most tokens the summary may take. */
   maxSummaryTokens?: number;
-  /** Most summarize requests in one compaction; anything left waits for the next model call. */
+  /** Most words the summary may have; 200 by default, and over it is re-asked once (#153). */
+  maxSummaryWords?: number;
+  /** Most summarize requests in one compaction; one by default, so a turn spends at most one (#153). */
   maxRounds?: number;
+  /** Records each summarize call's duration in the turn's events (#153). */
+  turnEvents?: TurnEventRepository;
 }
 
 const CHARACTERS_PER_TOKEN = 4;
@@ -64,13 +73,20 @@ export class Compactor {
   private readonly maxInputChars: number;
   /** Output-token budget of the summary; 2048 by default, enough for reasoning plus the answer. */
   private readonly maxSummaryTokens: number;
-  /** How many summarize requests one compaction may make; four by default. */
+  /** Most words the summary may have; over it the model is asked once more, then nothing is stored. */
+  private readonly maxSummaryWords: number;
+  /** How many summarize requests one compaction may make; one by default (#153). */
   private readonly maxRounds: number;
   /**
    * The turn whose compaction failed or came back empty, per session. One attempt per turn: a
    * model that cannot summarise must not add a call to every step of the turn (#150).
    */
   private readonly failedTurns = new Map<SessionId, TurnId>();
+  /**
+   * The turn whose compaction already succeeded, per session. A turn compacts at most once, so a
+   * desktop turn never spends several moves of its critical path on summarizing (#153).
+   */
+  private readonly compactedTurns = new Map<SessionId, TurnId>();
 
   constructor(
     /** The model router, session store, logger and limit overrides. */
@@ -79,14 +95,23 @@ export class Compactor {
     this.threshold = deps.threshold ?? 0.75;
     this.maxInputChars = deps.maxInputChars ?? 24_000;
     this.maxSummaryTokens = deps.maxSummaryTokens ?? 2048;
-    this.maxRounds = deps.maxRounds ?? 4;
+    this.maxSummaryWords = deps.maxSummaryWords ?? SUMMARY_WORDS;
+    this.maxRounds = deps.maxRounds ?? 1;
   }
 
   /** Whether the messages that would be sent need summarising to fit the budget. */
   needsCompaction(messages: readonly Message[], budget: CompactionBudget | number): boolean {
-    const { maxMessages } = asBudget(budget);
-    if (maxMessages && visible(messages).length > maxMessages) return true;
-    return this.overWindow(messages, asBudget(budget));
+    const limits = asBudget(budget);
+    // A known window decides by tokens; the message count only stands in when it is unknown, so a
+    // desktop turn with many small messages does not trigger compaction on its own (#153).
+    if (
+      !limits.contextWindow &&
+      limits.maxMessages &&
+      visible(messages).length > limits.maxMessages
+    ) {
+      return true;
+    }
+    return this.overWindow(messages, limits);
   }
 
   /**
@@ -107,12 +132,15 @@ export class Compactor {
     if (!this.needsCompaction(uncovered, limits)) return undefined;
     // A failed summary is not retried in the same turn, however many steps it has.
     if (this.failedTurns.get(session.id) === turn.id) return undefined;
+    // A turn compacts at most once: a long desktop turn must not summarize at every step (#153).
+    if (this.compactedTurns.get(session.id) === turn.id) return undefined;
 
     // The open request and everything after it stay: only what came before this turn is summarised.
     const open = transcript.findIndex((m) => m.turnId === turn.id);
     let target = open === -1 ? transcript.length : open;
-    // Over the message limit only: keep the newest half visible, so compaction does not run every turn.
-    if (limits.maxMessages && !this.overWindow(uncovered, limits)) {
+    // Over the message limit only (an unknown window): keep the newest half visible, so compaction
+    // does not run every turn.
+    if (!limits.contextWindow && limits.maxMessages && !this.overWindow(uncovered, limits)) {
       const keepFrom = transcript.length - Math.floor(limits.maxMessages / 2);
       target = Math.min(target, startOfExchange(transcript, keepFrom));
     }
@@ -132,6 +160,7 @@ export class Compactor {
     }
     if (count === covered || !summary) return undefined;
     await this.deps.sessions.setSummary(session.id, summary, count);
+    this.compactedTurns.set(session.id, turn.id);
     this.deps.log.info('Compacted the transcript', {
       sessionId: session.id,
       summarisedMessages: count - covered,
@@ -154,7 +183,59 @@ export class Compactor {
     older: readonly Message[],
     signal?: AbortSignal,
   ): Promise<string | undefined> {
-    const prompt = summarisePrompt(previous, renderTranscript(older, this.maxInputChars));
+    const transcript = renderTranscript(older, this.maxInputChars);
+    const first = await this.requestSummary(
+      session,
+      turn,
+      summarisePrompt(previous, transcript, false),
+      signal,
+      1,
+    );
+    if (!first) return undefined;
+    if (!this.overSummaryBudget(first)) return this.acceptSummary(session, first);
+
+    // Over the word budget or cut off by the output limit: ask once for a shorter one, and never
+    // store a cut summary (#153).
+    const second = await this.requestSummary(
+      session,
+      turn,
+      summarisePrompt(previous, transcript, true),
+      signal,
+      2,
+    );
+    if (second && !this.overSummaryBudget(second)) return this.acceptSummary(session, second);
+    this.failedTurns.set(session.id, turn.id);
+    this.deps.log.warn('The summary stayed over budget; keeping the previous one', {
+      sessionId: session.id,
+      turnId: turn.id,
+      words: wordCount(first.text),
+      finishReason: first.finishReason,
+    });
+    return undefined;
+  }
+
+  /** A summarize reply is unusable when it was cut off or is longer than the word budget. */
+  private overSummaryBudget(reply: { text: string; finishReason: string }): boolean {
+    return reply.finishReason === 'length' || wordCount(reply.text) > this.maxSummaryWords;
+  }
+
+  private acceptSummary(session: Session, reply: { text: string }): string {
+    this.failedTurns.delete(session.id);
+    return reply.text;
+  }
+
+  /**
+   * One model call for a summary. A failure is logged and swallowed (a Stop still propagates), and
+   * each call's duration goes to the turn's events so the timeline shows compaction time (#153).
+   */
+  private async requestSummary(
+    session: Session,
+    turn: Turn,
+    prompt: string,
+    signal: AbortSignal | undefined,
+    attempt: number,
+  ): Promise<{ text: string; finishReason: string } | undefined> {
+    const started = Date.now();
     try {
       const { response } = await this.deps.models.complete(
         'summarize',
@@ -169,7 +250,14 @@ export class Compactor {
         },
         { signal },
       );
+      const ms = Date.now() - started;
       const text = response.text.trim();
+      await this.record(session, turn, {
+        ms,
+        words: wordCount(text),
+        attempt,
+        finishReason: response.finishReason,
+      });
       if (!text) {
         this.failedTurns.set(session.id, turn.id);
         this.deps.log.warn(
@@ -184,19 +272,43 @@ export class Compactor {
         );
         return undefined;
       }
-      this.failedTurns.delete(session.id);
-      return text;
+      return { text, finishReason: response.finishReason };
     } catch (error) {
+      const ms = Date.now() - started;
       // A Stop must reach the caller; a failed summary is not a failed turn, and the full transcript
       // is still there, just larger.
       if (signal?.aborted) throw error;
       this.failedTurns.set(session.id, turn.id);
+      await this.record(session, turn, { ms, attempt, error: true });
       this.deps.log.warn('Compaction failed; keeping the full transcript for now', {
         sessionId: session.id,
         turnId: turn.id,
         error: serializeError(error),
       });
       return undefined;
+    }
+  }
+
+  /** The summarize call's duration in `turn_events`, best effort; it never fails a summary. */
+  private async record(
+    session: Session,
+    turn: Turn,
+    data: { ms: number; words?: number; attempt: number; finishReason?: string; error?: boolean },
+  ): Promise<void> {
+    if (!this.deps.turnEvents) return;
+    try {
+      await this.deps.turnEvents.append({
+        turnId: turn.id,
+        kind: 'summarize',
+        data: { ...data, sessionId: session.id },
+        at: this.deps.clock.now(),
+      });
+    } catch (error) {
+      this.deps.log.warn('Could not record the summarize time', {
+        sessionId: session.id,
+        turnId: turn.id,
+        error: serializeError(error),
+      });
     }
   }
 }
@@ -255,13 +367,23 @@ function estimateTokens(messages: readonly Message[]): number {
 
 function lineOf(m: Message): string {
   const who = m.author === 'owner' ? 'Owner' : m.author === 'assistant' ? 'Shitsuji' : 'System';
-  const text =
-    textOf(m) ||
-    m.parts
-      .filter((p): p is Extract<typeof p, { type: 'tool_result' }> => p.type === 'tool_result')
-      .map((p) => p.content)
-      .join('\n');
+  const tools = m.parts
+    .filter(
+      (p): p is Extract<(typeof m.parts)[number], { type: 'tool_result' }> =>
+        p.type === 'tool_result',
+    )
+    .map(toolLine)
+    .join('\n');
+  const text = [textOf(m), tools].filter(Boolean).join('\n');
   return `${who}: ${text}`;
+}
+
+/** A tool result as one short line; an observation becomes the same stub the context uses (#153). */
+function toolLine(part: Extract<Message['parts'][number], { type: 'tool_result' }>): string {
+  if (part.observation) return `Observation: ${part.observation.label}, superseded`;
+  const clean = part.content.replace(/\s+/g, ' ').trim();
+  const head = clean.length > TOOL_HEAD_CHARS ? `${clean.slice(0, TOOL_HEAD_CHARS)}…` : clean;
+  return `Tool ${part.toolName ?? 'result'} ${part.isError ? 'failed' : 'ran'}: ${head}`;
 }
 
 /** The chunk as text. Only a single message larger than the whole budget is cut, at its end. */
@@ -274,12 +396,28 @@ function renderTranscript(messages: readonly Message[], maxChars: number): strin
     .join('\n');
 }
 
-function summarisePrompt(previous: string | undefined, transcript: string): string {
+function wordCount(text: string): number {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
+function summarisePrompt(
+  previous: string | undefined,
+  transcript: string,
+  shorter: boolean,
+): string {
   return [
     'You keep the running summary of a long conversation between the owner and Shitsuji, a personal assistant.',
     'Fold the new messages into the existing summary. Keep facts, names, dates, numbers, decisions and',
-    'anything still open. Drop small talk. Reply with the summary only, as one block of plain text,',
-    'in the third person, at most 200 words.',
+    'anything still open. Drop small talk. Do not include element refs, tree dumps or raw tool output:',
+    'a screen or browser observation is one line. Reply with the summary only, as one block of plain',
+    'text, in the third person, at most 200 words.',
+    ...(shorter
+      ? [
+          '',
+          'This is a second attempt and the previous reply was cut off or too long. Reply with at most',
+          '200 words and nothing else; keep only the facts that still matter.',
+        ]
+      : []),
     '',
     'Existing summary:',
     previous?.trim() ? previous : '(none)',

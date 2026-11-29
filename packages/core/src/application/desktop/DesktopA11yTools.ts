@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { DESKTOP_APPS, DESKTOP_KEYS, DESKTOP_A11Y_PRESS_ACTIONS } from '@shitsuji/sandbox-protocol';
+import type { ToolObservation } from '../../domain/model/Message.js';
 import type {
   DesktopA11yFindQuery,
   DesktopA11yTree,
@@ -292,6 +293,10 @@ export class DesktopInspectTool extends BaseTool<typeof inspectSchema> {
       const content = args.find ? formatA11yFind(tree, toFindQuery(args)) : formatA11yTree(tree);
       return {
         content,
+        observation: {
+          target: `desktop:window:${tree.window}`,
+          label: `snapshot ${tree.snapshot} of ${tree.window}`,
+        } satisfies ToolObservation,
         data: {
           window: tree.window,
           app: tree.app,
