@@ -258,10 +258,10 @@ beforeAll(async () => {
     docker(['build', '-f', 'docker/sandbox-desktop/Dockerfile', '-t', SANDBOX_IMAGE, '.']);
   }
 
-  docker(['network', 'create', '--internal', network]);
-  docker(['network', 'create', ctl]);
+  docker(['network', 'create', '--label', 'shitsuji.test=1', '--internal', network]);
+  docker(['network', 'create', '--label', 'shitsuji.test=1', ctl]);
   for (const volume of [workspaceVolume, handoffVolume, homeVolume]) {
-    docker(['volume', 'create', volume]);
+    docker(['volume', 'create', '--label', 'shitsuji.test=1', volume]);
   }
   controlPort = await freePort();
   viewerPort = await freePort();
@@ -272,6 +272,12 @@ beforeAll(async () => {
     '-d',
     '--name',
     sandbox,
+    '--label',
+    'shitsuji.test=1',
+    '--memory',
+    '3g',
+    '--memory-swap',
+    '3g',
     '--init',
     '--pids-limit',
     '512',
@@ -318,6 +324,12 @@ beforeAll(async () => {
     '-d',
     '--name',
     gateway,
+    '--label',
+    'shitsuji.test=1',
+    '--memory',
+    '256m',
+    '--memory-swap',
+    '256m',
     '--network',
     ctl,
     '--cap-drop',

@@ -258,8 +258,8 @@ async function start(): Promise<Containers> {
 
   const network = `shitsuji-s48-${randomBytes(4).toString('hex')}`;
   const ctl = `${network}-ctl`;
-  docker(['network', 'create', '--internal', network]);
-  docker(['network', 'create', ctl]);
+  docker(['network', 'create', '--label', 'shitsuji.test=1', '--internal', network]);
+  docker(['network', 'create', '--label', 'shitsuji.test=1', ctl]);
   const suffix = randomBytes(4).toString('hex');
   const proxy = `shitsuji-egress-${suffix}`;
   const sandbox = `shitsuji-sandbox-${suffix}`;
@@ -275,6 +275,12 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       proxy,
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--network',
       network,
       '--network-alias',
@@ -311,14 +317,20 @@ async function start(): Promise<Containers> {
 
     // Both folders are volumes: the sandbox entrypoint owns them as uid 1000, which the CI runner
     // (uid 1001) cannot delete from the host. With volumes, teardown is a daemon-side volume rm.
-    docker(['volume', 'create', workspaceVolume]);
-    docker(['volume', 'create', handoffVolume]);
-    docker(['volume', 'create', homeVolume]);
+    docker(['volume', 'create', '--label', 'shitsuji.test=1', workspaceVolume]);
+    docker(['volume', 'create', '--label', 'shitsuji.test=1', handoffVolume]);
+    docker(['volume', 'create', '--label', 'shitsuji.test=1', homeVolume]);
     // An existing stack's workspace: files core wrote earlier, owned by core (uid 1000) with
     // ordinary modes. The entrypoint must keep them and repair the group write for the daemon.
     docker([
       'run',
       '--rm',
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '0:0',
       '--entrypoint',
@@ -333,10 +345,16 @@ async function start(): Promise<Containers> {
     ]);
     // The production path: core writes a token into the secret volume, whose directory is
     // root:1002 0770; commands (uid/gid 1000) cannot traverse it.
-    docker(['volume', 'create', secretVolume]);
+    docker(['volume', 'create', '--label', 'shitsuji.test=1', secretVolume]);
     docker([
       'run',
       '--rm',
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '0:0',
       '--cap-drop',
@@ -356,6 +374,12 @@ async function start(): Promise<Containers> {
     docker([
       'run',
       '--rm',
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '1000:1000',
       '--group-add',
@@ -374,6 +398,12 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       sandbox,
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '2g',
+      '--memory-swap',
+      '2g',
       '--init',
       '--pids-limit',
       '512',
@@ -424,6 +454,12 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       gateway,
+      '--label',
+      'shitsuji.test=1',
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--network',
       ctl,
       '--cap-drop',
