@@ -208,7 +208,7 @@ up to 20 `{ type }`/`{ key }` steps as one trusted call, so a cell and its commi
   owned by uid 1001 with mode 0700, so commands (uid 1000) cannot read cookies or reach CDP. If Chromium
   cannot run as 1001 on uid 1000's display, the PR says so and proposes the closest alternative before
   building on it.
-- One browser context per session; named persistent profiles (default `default`).
+- One browser context per session; named persistent profiles, defaulting to the session id.
 - The `BrowserBackend` / `BrowserSession` port from F09, implemented by the `shitsuji` driver over new
   `sandboxd` routes. The driver advertises `browser`.
 - Every call has a deadline (default 60 s). A browser that misses it is killed and reopened, and the
@@ -216,6 +216,18 @@ up to 20 `{ type }`/`{ key }` steps as one trusted call, so a cell and its commi
 - Downloads go to `/workspace/downloads/` (the sandbox cannot write `/handoff`), not `/handoff` as F09 said.
 - *Check:* integration test: open a page served by a fixture container, read its title; a command as uid
   1000 cannot read the profile folder or connect to the browser.
+
+Implemented: `sandboxd` starts Chromium with `playwright-core` over a debugging pipe on `:0` and keeps a
+raw CDP session on the page for S58. The image's `chromium-capped` wrapper re-execs Chromium with empty
+inheritable, ambient and bounding capability sets and `no-new-privs`, because it would otherwise inherit
+sandboxd's ambient `setuid,setgid,setpcap,kill`; `--no-sandbox` is acceptable then because the container has
+no capabilities, no setuid binaries and no-new-privs. One persistent context per session lives under
+`/data/browser-profiles` (uid 1001, 0700), calls are serialized, a 60 s deadline waits for the abandoned
+call before killing the browser, and downloads go to `/workspace/downloads`. Navigation accepts `http:`,
+`https:`, an inert `data:` page (the integration fixture) and `about:blank` only; a session or profile name
+cannot be `.`/`..`, and the resolved profile path must stay under the volume. The integration test reads a
+fixture title, sees a stable frame hash, cannot read the profile folder as uid 1000, finds no 9222/CDP port,
+and asserts every Chromium process has `Cap*` 0 and `NoNewPrivs` 1.
 
 #### S58. Reading pages
 - `browser.open`, `browser.navigate`, `browser.snapshot` (Playwright's aria snapshot with our `@eN` refs,
