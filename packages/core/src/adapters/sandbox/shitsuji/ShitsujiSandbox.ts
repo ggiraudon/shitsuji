@@ -1,4 +1,8 @@
 import {
+  browserCloseReplySchema,
+  browserNavigateReplySchema,
+  browserOpenReplySchema,
+  browserScreenshotReplySchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
@@ -35,7 +39,12 @@ import {
 } from '@shitsuji/sandbox-protocol';
 import type { z } from 'zod';
 import { SandboxUnavailable } from '../../../domain/errors.js';
+import type { SessionId } from '../../../domain/model/ids.js';
 import type {
+  BrowserCapability,
+  BrowserImage,
+  BrowserPageState,
+  BrowserSession,
   DesktopA11yActRequest,
   DesktopA11yActResult,
   DesktopA11yFindQuery,
@@ -594,6 +603,99 @@ export class ShitsujiDesktop implements DesktopCapability {
   }
 }
 
+/** One browser call may take as long as the daemon's 60 s deadline; the client waits a little more. */
+const BROWSER_CALL_TIMEOUT_MS = 65_000;
+
+/**
+ * The browser side of the shitsuji driver (F09, S57): Playwright runs in the daemon against a
+ * Chromium on the desktop display, with no CDP port to reach. Core opens one context per session and
+ * talks to it over token-protected routes.
+ */
+export class ShitsujiBrowser implements BrowserCapability {
+  /** True: the daemon drives Chromium over a pipe, so there is nothing to attach to. */
+  readonly cdp = true;
+
+  constructor(
+    /** The HTTP client every browser route goes through. */
+    private readonly client: SandboxClient,
+  ) {}
+
+  /** Opens (or returns) this session's context and page. */
+  async open(sessionId: SessionId, opts: { profile?: string } = {}): Promise<BrowserSession> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.browserOpen,
+      browserOpenReplySchema,
+      { sessionId, ...(opts.profile && { profile: opts.profile }) },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    return new ShitsujiBrowserSession(this.client, sessionId, {
+      url: reply.url,
+      title: reply.title,
+      revision: reply.revision,
+    });
+  }
+}
+
+/** One open context: navigation, the viewport screenshot and closing. */
+class ShitsujiBrowserSession implements BrowserSession {
+  constructor(
+    /** The HTTP client the session routes go through. */
+    private readonly client: SandboxClient,
+    /** The core session whose context this is. */
+    private readonly sessionId: SessionId,
+    /** The page state from the last call. */
+    private state: BrowserPageState,
+  ) {}
+
+  /** Navigates and returns the new state; the daemon moves the revision. */
+  async navigate(
+    url: string,
+    opts: { waitUntil?: 'load' | 'domcontentloaded' } = {},
+  ): Promise<BrowserPageState> {
+    this.state = await this.client.call(
+      SANDBOX_ROUTES.browserNavigate,
+      browserNavigateReplySchema,
+      {
+        sessionId: this.sessionId,
+        url,
+        ...(opts.waitUntil && { waitUntil: opts.waitUntil }),
+      },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    return this.state;
+  }
+
+  /** A scaled PNG of the page viewport, with the frame hash a duplicate check uses. */
+  async screenshot(opts: { scale?: number } = {}): Promise<BrowserImage> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.browserScreenshot,
+      browserScreenshotReplySchema,
+      { sessionId: this.sessionId, ...(opts.scale !== undefined && { scale: opts.scale }) },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    return {
+      mediaType: reply.mediaType,
+      data: new Uint8Array(Buffer.from(reply.content, 'base64')),
+      width: reply.width,
+      height: reply.height,
+      originalWidth: reply.originalWidth,
+      originalHeight: reply.originalHeight,
+      scale: reply.scale,
+      frameHash: reply.frameHash,
+    };
+  }
+
+  /** Closes the daemon-side context; a second close is harmless. */
+  async close(): Promise<void> {
+    await this.client.call(
+      SANDBOX_ROUTES.browserClose,
+      browserCloseReplySchema,
+      { sessionId: this.sessionId },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+  }
+}
+
 /** One open shitsuji sandbox: the capabilities the daemon reported, and the three ports. */
 export class ShitsujiSandbox {
   constructor(
@@ -601,6 +703,7 @@ export class ShitsujiSandbox {
     readonly exec: SandboxExec,
     readonly egress: SandboxEgress,
     readonly desktop?: DesktopCapability,
+    readonly browser?: BrowserCapability,
   ) {}
 
   async close(): Promise<void> {
