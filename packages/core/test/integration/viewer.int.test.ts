@@ -710,3 +710,194 @@ describe('desktop accessibility (S54)', () => {
     90_000,
   );
 });
+
+describe('desktop Calc end to end (S56)', () => {
+  it.runIf(available)(
+    'opens Calc, types numbers, saves /workspace/calc.csv and reads it back with workspace.exec',
+    async () => {
+      const signal = AbortSignal.timeout(240_000);
+      const findOne = async (
+        scope: string | { app: string },
+        query: { name?: string; role?: string; exact?: boolean },
+        match: (node: { name?: string; role: string; value?: string }) => boolean,
+      ) => {
+        let found: { tree: DesktopA11yTree; ref: string } | undefined;
+        await waitFor(
+          async () => {
+            try {
+              const tree = await desktop.find(
+                {
+                  ...(typeof scope === 'string' ? { window: scope } : { app: scope.app }),
+                  ...(query.name && { name: query.name }),
+                  ...(query.role && { role: query.role }),
+                  ...(query.exact !== undefined && { exact: query.exact }),
+                },
+                signal,
+              );
+              const node = tree.nodes.find(match);
+              if (node) found = { tree, ref: node.ref };
+              return Boolean(node);
+            } catch {
+              return false;
+            }
+          },
+          `${query.name ?? query.role ?? 'the element'}`,
+          30_000,
+        );
+        return found!;
+      };
+
+      await desktop.act({ kind: 'launch_app', app: 'libreoffice' }, signal);
+      await waitFor(async () => {
+        const list = await desktop.windows(signal);
+        return list.some((window) => /libreoffice/i.test(window.title));
+      }, 'the LibreOffice window');
+
+      const calc = await findOne(
+        'LibreOffice',
+        { name: 'Calc Spreadsheet' },
+        (node) => node.name === 'Calc Spreadsheet',
+      );
+      await desktop.actOnElement(
+        { snapshot: calc.tree.snapshot, ref: calc.ref, action: 'click' },
+        signal,
+      );
+      await waitFor(async () => {
+        const list = await desktop.windows(signal);
+        return list.some((window) => /LibreOffice Calc/i.test(window.title));
+      }, 'the Calc window');
+
+      // The Tip of the Day dialog appears once; close it if it is there.
+      try {
+        const tip = await findOne('Tip', { name: 'OK' }, (node) => node.name === 'OK');
+        await desktop.actOnElement(
+          { snapshot: tip.tree.snapshot, ref: tip.ref, action: 'click' },
+          signal,
+        );
+      } catch {
+        // A later run may not show it.
+      }
+
+      for (const [cell, value] of [
+        ['A1', '42'],
+        ['B1', '7'],
+      ] as const) {
+        const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
+        await desktop.actOnElement(
+          { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
+          signal,
+        );
+        await desktop.act({ kind: 'type', text: value }, signal);
+        await desktop.act({ kind: 'key', key: 'Return' }, signal);
+      }
+
+      // Accented text cannot go through xdotool; it is pasted, and the clipboard must come back.
+      const clipboard = await desktop.readClipboard(signal);
+      await desktop.writeClipboard('keep me', signal);
+      const accented = await findOne('Calc', { name: 'C1' }, (node) => node.name === 'C1');
+      await desktop.actOnElement(
+        { snapshot: accented.tree.snapshot, ref: accented.ref, action: 'click' },
+        signal,
+      );
+      await desktop.act({ kind: 'type', text: 'éçü' }, signal);
+      await desktop.act({ kind: 'key', key: 'Return' }, signal);
+      await waitFor(
+        async () => {
+          try {
+            const tree = await desktop.find({ window: 'Calc', name: 'C1' }, signal);
+            return tree.nodes.some((node) => node.name === 'C1' && node.value === 'éçü');
+          } catch {
+            return false;
+          }
+        },
+        'the accented value in C1',
+        30_000,
+      );
+      expect(await desktop.readClipboard(signal)).toBe('keep me');
+      await desktop.writeClipboard(clipboard, signal);
+
+      await desktop.act({ kind: 'key', key: 'ctrl+s' }, signal);
+
+      await waitFor(async () => {
+        const list = await desktop.windows(signal);
+        return list.some((window) => /^Save$|Save As|Confirm File Format/i.test(window.title));
+      }, 'the Save dialog');
+
+      // The no-window default and the app name must both pick the modal dialog, not the Calc
+      // frame or xfwm4's unnamed window (#151).
+      const active = await desktop.inspect({}, signal);
+      expect(active.window).toMatch(/Save|Confirm File Format/i);
+      const byApp = await desktop.inspect({ window: 'soffice' }, signal);
+      expect(byApp.window).not.toMatch(/LibreOffice Calc/i);
+      expect(byApp.window).toMatch(/Save|Confirm File Format/i);
+
+      const nameField = await findOne(
+        { app: 'soffice' },
+        { role: 'text' },
+        (node) => node.value === 'Untitled 1' || node.value === 'Untitled 1.csv',
+      );
+      await desktop.actOnElement(
+        {
+          snapshot: nameField.tree.snapshot,
+          ref: nameField.ref,
+          action: 'set_text',
+          text: '/workspace/calc.csv',
+        },
+        signal,
+      );
+      const saveButton = await findOne(
+        { app: 'soffice' },
+        { role: 'push button' },
+        (node) => node.name === 'Save',
+      );
+      const saveResult = await desktop.actOnElement(
+        { snapshot: saveButton.tree.snapshot, ref: saveButton.ref, action: 'press|click' },
+        signal,
+      );
+      expect(saveResult.ran).toBeTruthy();
+      expect(saveResult.confirmed).not.toBe(false);
+
+      const csvButton = await findOne(
+        { app: 'soffice' },
+        { name: 'Use Text CSV' },
+        (node) => node.name === 'Use Text CSV Format',
+      );
+      await desktop.actOnElement(
+        { snapshot: csvButton.tree.snapshot, ref: csvButton.ref, action: 'press|click' },
+        signal,
+      );
+
+      await retryOnStale(async () => {
+        const exportOk = await findOne(
+          { app: 'soffice' },
+          { name: 'OK' },
+          (node) => node.name === 'OK',
+        );
+        await desktop.actOnElement(
+          { snapshot: exportOk.tree.snapshot, ref: exportOk.ref, action: 'press|click' },
+          signal,
+        );
+      });
+
+      let content = '';
+      await waitFor(
+        async () => {
+          content = '';
+          for await (const event of exec.run({
+            program: 'cat',
+            args: ['calc.csv'],
+            cwd: '/workspace',
+            timeoutMs: 10_000,
+          })) {
+            if (event.type === 'stdout') content += event.text;
+          }
+          return content.includes('42') && content.includes('7');
+        },
+        'the saved calc.csv',
+        90_000,
+      );
+      expect(content).toMatch(/42.*7|7.*42/s);
+    },
+    300_000,
+  );
+});

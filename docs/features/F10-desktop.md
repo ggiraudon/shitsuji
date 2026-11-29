@@ -12,7 +12,7 @@ manager, LibreOffice and a terminal. It is the **desktop capability of a sandbox
 `shitsuji/sandbox-desktop` image, the same `sandbox` container as the workspace with a desktop layer on top, so
 commands and GUI apps share one filesystem. `sandboxd` gains the desktop endpoints, giving the agent the
 accessibility tree, screenshots, mouse and keyboard ("computer use"), and noVNC lets you watch or **take
-control** from the web UI. The browser
+control** from the viewer page. The browser
 ([F09](F09-browser.md)) runs on this desktop, so you can see what it does.
 
 ## Inspiration
@@ -52,7 +52,7 @@ sandbox:
   mem_limit: 6g                      # workspace and desktop together
   pids_limit: 2048
   environment:
-    SCREEN: 1440x900x24
+    SCREEN: 1920x1080x24
 ```
 
 Processes inside, started by **supervisord** (Debian's `supervisor`; s6-overlay would add a tarball and a
@@ -63,6 +63,7 @@ root init for no extra benefit, and Compose's `init: true` already reaps zombies
 | `dbus-daemon --session` + `at-spi2-registryd` | 1000 | — (in-container only) | Accessibility bus the apps publish their trees on |
 | `Xvfb :0` | 1000 | — | Virtual display `:0` |
 | `xfce4-session` | 1000 | — | Window manager and desktop |
+| `fit-windows` | 1000 | — | Moves and shrinks a window that opens past the screen edge (S56) |
 | `x11vnc` (full) | 1001 | `127.0.0.1:5900` | VNC with the full-control password |
 | `x11vnc -viewonly` | 1001 | `127.0.0.1:5901` | VNC with the view-only password |
 | `websockify` | 1001 | sandbox network 6080 | Raw WebSocket for full control |
@@ -78,6 +79,14 @@ two `websockify` instances run as uid 1001: the passwords are generated at start
 them, signal the stream servers or bind their ports. `sandboxd` (1001) reads the passwords for the viewer.
 The VNC servers bind loopback; websockify is the only network-facing part. The passwords are new on every
 container start.
+
+The display is 1920×1080 by default (`SCREEN`), which is what the Calc dialogs need: the Save dialog is
+888 px tall, so on a 1440×900 screen its buttons sat below the bottom edge. A **watcher** then keeps
+every window on the screen: `fit-windows.py` polls `wmctrl` and, when a window extends past an edge,
+moves it back and shrinks it to fit. This is a watcher rather than an xfwm4 setting because xfwm4's
+placement and wrap options only act while the user drags a window, and it has no option to fit an
+oversized one. A window that already fits is never touched, so the watcher cannot fight an app that
+resizes itself.
 
 No desktop port is published to the host. You watch through `core`'s authenticated viewer page at
 `/desktop` (decision Y1; the web UI of [F07](F07-web-ui.md) absorbs it later): `core` serves the page and
@@ -104,7 +113,7 @@ matters: build and tag `shitsuji/sandbox` first, which Compose does with its `sa
   plus CHOWN/FOWNER/SETUID/SETGID/SETPCAP/KILL, `no-new-privileges`, a read-only root with `/tmp` and
   `/run/sandbox` as tmpfs, and no published port.
 - Compose gives the service `shm_size: 1g`, `mem_limit: 6g`, `pids_limit: 2048` and
-  `SCREEN=1440x900x24`. The `sandbox-image` CI job waits for `:0`, lists an XFCE window, starts
+  `SCREEN=1920x1080x24`. The `sandbox-image` CI job waits for `:0`, lists an XFCE window, starts
   Chromium, checks that no setuid file remains and that 5900/6080/6081 are unreachable from the host,
   checks that the supervisor's children keep no capabilities and that a command cannot signal the
   stream servers, and the conformance suite and egress probes also run against the desktop image.
@@ -191,8 +200,9 @@ The agent uses three levels, in order:
 | 2 Desktop structure | AT-SPI tree from the desktop daemon | GTK/Qt apps: LibreOffice, file manager, settings, terminal | Low: text only, exact click targets |
 | 3 Pixels | Screenshot read by the vision model, with OCR text and boxes as a hint | Apps with a missing or broken tree, canvases, games, images | High: image tokens, coordinate guessing |
 
-The prompt piece for computer use says so, and the tool results nudge it: a `computer.act` click on a point
-that lies inside an element the tree knows returns a note with that element's ref.
+The prompt piece for computer use says so, and the tool results nudge it: a `computer.act` result states the
+screenshot size and scale so the model can map coordinates back, and a node marked `(offscreen)` is one a
+pixel click cannot reach.
 
 #### Element refs
 
@@ -208,12 +218,19 @@ window "Untitled 1 - LibreOffice Calc" (libreoffice) — snapshot s3
   text "Name Box" [e20] = "A1"
   table "Sheet1"
     cell "A1" [e31] = "42"  cell "B1" [e32] = ""
+    cell "A2" [e33] = "" (offscreen)
 ```
 
 Refs belong to a **snapshot**: `desktop.act({ snapshot, ref, action })` re-resolves the element and refuses
 with "stale, take a new snapshot" when the window was created, destroyed or renamed, or when the element's
 role, name or value no longer matches the snapshot (openbot and OpenMausBot use their snapshot ids the same
 way). Refs map to private child-index paths in the helper; an AT-SPI object path never reaches the model.
+
+A node carries `(offscreen)` when the application does not render it (`STATE_SHOWING` false, a cell
+scrolled out) or when its centre lies past the screen edge (a dialog taller than the display, so its
+bottom buttons are cut off). Its ref still works — `desktop.act` uses the AT-SPI action, not a
+coordinate — but a pixel click at its centre cannot land on it, so the agent scrolls or uses the ref
+instead of guessing coordinates (S56).
 
 The tree is capped at about 8,000 tokens per window; when it is cut, the result names the window and a ref
 to continue from: `desktop.inspect({ window, ref, depth })`. `desktop.inspect({ window, find: { name } })`
@@ -282,40 +299,84 @@ true, and the daemon sets that flag from a helper that actually answered.
 
 ```ts
 export interface DesktopCapability {
-  state(): Promise<ComputerState>;                       // stopped / starting / ready / busy / owner_control
-  screenshot(opts?: { scale?: number }): Promise<Image>;
-  act(action: ComputerAction, signal: AbortSignal): Promise<ActionResult>;
-  inspect(request: TreeQuery, signal?: AbortSignal): Promise<Tree>;   // S54
-  find(request: FindQuery, signal?: AbortSignal): Promise<Tree>;      // S54
-  actOnElement(request: ActRequest, signal?: AbortSignal): Promise<ActResult>; // S54
-  accessibilityStatus(signal?: AbortSignal): Promise<A11yStatus>;     // S54
-  liveView(): Promise<LiveViewTicket>;                   // short-lived, owner-scoped URL
-  setControl(mode: 'agent' | 'owner' | 'shared'): Promise<void>;
+  readonly accessibility: boolean;                       // the AT-SPI helper answered
+  readonly screenshots: boolean;
+  state(signal?: AbortSignal): Promise<DesktopState>;    // display, width, height
+  screenshot(opts?: { scale?: number }, signal?: AbortSignal): Promise<DesktopImage>;
+  windows(signal?: AbortSignal): Promise<DesktopWindow[]>;
+  windowAction?(request: DesktopWindowAction, signal?: AbortSignal): Promise<DesktopWindow[]>; // #151
+  act(action: DesktopAction, signal: AbortSignal): Promise<void>;
+  ocr(opts?: { region?: DesktopRect }, signal?: AbortSignal): Promise<DesktopOcrResult>;
+  readClipboard(signal?: AbortSignal): Promise<string>;
+  writeClipboard(text: string, signal?: AbortSignal): Promise<void>;
+  inspect(request: DesktopA11yTreeQuery, signal?: AbortSignal): Promise<DesktopA11yTree>;   // S54
+  find(request: DesktopA11yFindQuery, signal?: AbortSignal): Promise<DesktopA11yTree>;      // S54; app/exact #151
+  actOnElement(request: DesktopA11yActRequest, signal?: AbortSignal): Promise<DesktopA11yActResult>; // S54; press list #151
+  accessibilityStatus(signal?: AbortSignal): Promise<DesktopA11yStatus>;                    // S54
 }
 ```
+
+Owner mode and the viewer's credentials live on `Sandbox`, not on this capability: `Sandbox` holds the
+mode, `enterOwnerControl` / `leaveOwnerControl`, `fullViewerCredentials` and the screenshot a resumed turn
+gets. `core` registers a tool only for a capability the driver advertises.
 
 The `shitsuji` driver implements it first. Other drivers can add it later: a VM on your own server, a Windows
 or macOS desktop (for example through cua's driver), or (much later, opt-in) your real desktop.
 
 ### Computer-use tool
 
-Two tools, matching the levels above:
+Five structure tools plus the screenshot one, matching the levels above:
 
-- `desktop.inspect({ window?, find?, depth? })` returns the AT-SPI tree or matching elements, with refs and
-  a snapshot id, and `desktop.act({ snapshot, ref, action, text? })` acts on an element. After an action,
-  the result holds a fresh tree and snapshot.
+- `desktop.inspect({ window?, app?, find?, ref?, depth? })` returns the AT-SPI tree or matching
+  elements, with refs and a snapshot id. `find` takes `{ name?, role?, exact? }`; `app` searches every
+  window of that application (dialogs and popups included) and each match carries its window, while
+  `role: "dialog"` also matches the `alert` and `file chooser` roles GTK and LibreOffice publish.
+  Without a window, the focused titled window or dialog wins over xfwm4's unnamed frame; an app name
+  prefers its modal dialog over the main window (#151).
+- `desktop.wait({ window?, app?, find?, state?, timeoutMs? })` waits until an element or a window
+  title is present (the default) or absent, then returns the matches or geometry. A timeout is a
+  normal result that names the target, so a launch or a Save click needs one call, not inspect after
+  inspect (#151).
+- `desktop.windows({})` lists the windows with their WM_CLASS app, size, position and id, and
+  `desktop.window({ window, action: 'move' | 'resize' | 'focus', x?, y?, width?, height? })` changes
+  one by id or title substring and returns its new geometry. This is the manual complement to the S56
+  automatic fitting (#151).
+- `desktop.act({ snapshot, ref, action, text?, key?, app? })` clicks an element, sets its text, types
+  into it, presses a key, or launches an allowed app. A press action may be a list such as
+  `press|click`: the helper tries each AT-SPI action name in order, runs the first the element offers,
+  and reports which one ran and whether the app confirmed it. `type` focuses the ref and sends the
+  characters with the desktop keyboard; `key` presses one of the allow-listed chords; `launch_app` is
+  here as well as in `computer.act`. This is what commits a Calc cell: the cell itself is not an
+  editable-text object, but it accepts typing once focused (#151).
+- **After an action, what changed, not the whole tree:** the result names the focused element and
+  every window that appeared (with the new dialog's tree and refs) or closed. It does not re-read the
+  acted window, which took 3.6-4.1 s for the Calc frame while a dialog read takes 0.2-0.5 s. Keys and
+  typed text are `sent, unconfirmed`, and nothing is retried automatically (#151).
+- **One input sequence per call (S56):** instead of `action`, `desktop.act` accepts `steps`, up to 20
+  `{ type }` or `{ key }` entries run in order after an optional `ref` click, and stops at the first
+  failure. The model spends one trust decision and one tree walk on a cell plus its commit, and reads
+  the tree again only when it is unsure or a ref went stale.
+- Every desktop tool error is two lines: what failed, then a `Remedy:` naming the next call (inspect
+  again after a stale ref, use the window id, ask the owner to give control back). The model is never
+  left with a dead end (#151).
+- `type` handles accented text: xdotool cannot type non-ASCII, so the daemon saves the clipboard text,
+  pastes through `ctrl+v`, waits for the app to read the selection, and restores the clipboard in a
+  `finally` block (#151).
 - `computer.act` with actions `screenshot`, `click`, `double_click`, `right_click`, `move`, `drag`, `scroll`,
   `type`, `key`, `wait`, `launch_app`, `ocr`. The result always includes a fresh scaled screenshot, so the
   model sees the effect.
 
 - `computer.request_takeover({ reason })` asks the owner for the desktop and pauses the turn with
   the question and viewer link (S55).
-- **Tree registration:** `desktop.inspect` and `desktop.act` are registered only when the active driver
-  advertises `accessibility`, which means the helper answered; structure does not need a vision model.
-  `desktop.inspect` is `read`, `desktop.act` is `write_local`, and both mark their output untrusted. A
-  ref whose window changed is refused with "stale, take a new snapshot" rather than clicked.
-- In owner mode `computer.act` keeps only `screenshot` and `ocr`, and `desktop.act` is refused; the
-  agent can still read the tree and screenshots.
+- **Tree registration:** the structure tools (`desktop.inspect`, `desktop.wait`, `desktop.windows`,
+  `desktop.window`, `desktop.act`) are registered only when the active driver advertises
+  `accessibility`, which means the helper answered; structure does not need a vision model.
+  `desktop.inspect`, `desktop.wait` and `desktop.windows` are `read`; `desktop.act` and
+  `desktop.window` are `write_local`. All mark their output untrusted. A ref whose window changed is
+  refused with "stale, take a new snapshot" rather than clicked.
+- In owner mode `computer.act` keeps only `screenshot` and `ocr`; `desktop.act` and `desktop.window`
+  (move, resize, focus) are refused, while `desktop.inspect`, `desktop.wait`, `desktop.windows`,
+  screenshots and OCR still work, so the agent can look but not act.
 - Needs a **vision-capable model** for `computer.act`; the router selects `purpose: vision`
   ([F03](F03-model-providers.md)). DeepSeek V4.1 Flash accepts images, so computer use can run on the same
   model as chat. Keeping `purpose: vision` separate still lets you point it at a stronger or local vision
@@ -337,14 +398,45 @@ Two tools, matching the levels above:
 - **Screenshot pruning:** the context keeps the newest N images as pixels
   (`context.imageHistoryLimit`, default 3); older screenshots become deterministic placeholders.
 
+#### The Calc task (S56)
+
+The end-to-end Calc task uses the tree, not pixels:
+
+1. Launch LibreOffice with `desktop.act({ action: "launch_app", app: "libreoffice" })`, find
+   "Calc Spreadsheet" and click it. This works without a vision model.
+2. `desktop.inspect({ window: "Calc", find: { name: "A1" } })` (or a sub-tree ref) returns the cell
+   ref; `desktop.act({ action: "type", ref, text: "42" })`, then `key: "Return"` commits it. Repeat for
+   B1, then `key: "ctrl+s"`.
+3. The Save dialog is a `file chooser`; its accessible name can be "Question" or "Export Text File"
+   while `desktop.windows` shows the WM title. Inspecting the application (`soffice`) picks the active
+   dialog. Set the name to `/workspace/calc.csv`, click Save, choose "Use Text CSV Format", then OK in
+   the export options.
+4. `workspace.exec` reads `/workspace/calc.csv`.
+
+A Calc sheet publishes tens of thousands of cells, so the helper's traversal is capped (3,000 visits,
+1,500 nodes); a cut tree says how to ask for a sub-tree. Use `find` by cell name or role for the grid
+rather than reading the whole sheet. The integration test drives exactly this flow; the offline eval
+runs a structure-only and a screenshot-only variant and reports them side by side.
+
+The prompt includes a short computer-use section: `desktop.inspect` first, pixels last, use
+`computer.request_takeover` for sign-ins and CAPTCHAs, and never type a secret the owner did not give.
+After the live run it also says to try a shortcut, a cell name or one batch of `{type}`/`{key}` steps
+before reading the tree again; that a new dialog is found by inspecting its application (`soffice`),
+not the window that opened it; that a save dialog takes a plain name or a full path rather than
+`workspace/…`; that an `(offscreen)` node is not something to click by pixel; and that an app's
+overwrite prompt is answered rather than dodged by moving the existing file.
+
 ### Take control
 
 The desktop has two modes, held by `SandboxService` and reset to `agent` in every new process:
 
 - In **agent** mode the agent drives the desktop and the viewer is watch-only.
-- In **owner** mode the viewer gets the full-control stream. Every writing action of `computer.act`
-  and `desktop.act` is refused with a clear message; `screenshot`, `ocr`, `desktop.inspect` and
-  `desktop.find` still work, so the agent can look but not act. The full-control VNC password is
+- In **owner** mode the viewer gets the full-control stream. Every writing action of `computer.act`,
+  `desktop.act` and `desktop.window` is refused with a clear message; `screenshot`, `ocr`,
+  `desktop.inspect` (including its `find` query), `desktop.wait` and `desktop.windows` still work, so
+  the agent can look but not act. A running turn is also paused (`waiting`): a model call already in
+  flight is discarded when it returns, none of its tool calls runs, and Give back resumes the turn with
+  the fresh look first (#154). The full-control VNC password is
   only returned by core's cookie-gated credentials route while the mode is owner, and the stream
   only goes through core.
 
@@ -385,16 +477,16 @@ in Chromium can be processed by a script and opened in LibreOffice without movin
 
 ## Acceptance criteria
 
-- `docker compose up` starts the desktop; the web UI shows it live.
-- The agent opens LibreOffice Calc, types numbers, saves a file to `/workspace`, and `workspace.exec` can read it.
-- The same Calc task completes **using only `desktop.inspect` / `desktop.act`**, with no screenshot sent to
+- [x] `docker compose up` starts the desktop; the web UI shows it live.
+- [x] The agent opens LibreOffice Calc, types numbers, saves a file to `/workspace`, and `workspace.exec` can read it.
+- [x] The same Calc task completes **using only `desktop.inspect` / `desktop.act`**, with no screenshot sent to
   the model; an eval ([F22](F22-observability-and-cost.md)) compares its tokens and success rate with the
   screenshot-only run.
-- `desktop.inspect` on Thunar, the XFCE terminal and Chromium returns named elements; the startup check
+- [x] `desktop.inspect` on Thunar, the XFCE terminal and Chromium returns named elements; the startup check
   reports any allowed app that publishes no tree.
-- Acting on a ref after the window changed returns "stale" instead of clicking the wrong thing.
-- Take control / Give back works and the agent continues.
-- No desktop port is reachable from the host or LAN without going through `core`.
+- [x] Acting on a ref after the window changed returns "stale" instead of clicking the wrong thing.
+- [x] Take control / Give back works and the agent continues.
+- [x] No desktop port is reachable from the host or LAN without going through `core`.
 
 ## Risks and open questions
 
