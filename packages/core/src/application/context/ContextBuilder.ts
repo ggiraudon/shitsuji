@@ -537,13 +537,6 @@ function trimToWholeExchanges(messages: Message[]): Message[] {
 }
 
 /**
- * Keeps every tool result directly after the assistant message that made its call (#64). A message
- * steered in while a tool ran is stored before the result, which leaves a `tool_call` not followed by
- * `tool_result`; providers reject that. Interleaved messages move after the results, an orphan result
- * is dropped, and a call with no result (a crash) gets a synthetic error result so the history stays
- * valid.
- */
-/**
  * Keeps only the newest observation per target in full; every older one becomes one line
  * (`snapshot s5 of Calc, superseded`). The stored transcript is untouched: this is the model's view
  * of it (#153).
@@ -570,6 +563,13 @@ function stubSupersededObservations(messages: readonly Message[]): Message[] {
   });
 }
 
+/**
+ * Keeps every tool result directly after the assistant message that made its call (#64). A message
+ * steered in while a tool ran is stored before the result, which leaves a `tool_call` not followed by
+ * `tool_result`; providers reject that. Interleaved messages move after the results, an orphan result
+ * is dropped, and a call with no result (a crash) gets a synthetic error result so the history stays
+ * valid.
+ */
 function normaliseToolOrder(messages: Message[]): Message[] {
   const out: Message[] = [];
   for (let i = 0; i < messages.length; i++) {

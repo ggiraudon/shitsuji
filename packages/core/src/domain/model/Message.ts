@@ -32,11 +32,6 @@ export interface ImageAttachment {
   name?: string;
 }
 
-/**
- * One piece of a message. A message can mix text, images, tool calls and tool results. Order carries
- * meaning: the tool results of a step follow the assistant message that asked for them. The array is
- * stored as `jsonb`, so every part must stay JSON-safe (see {@link sanitizeMessage}).
- */
 /** One look at a target whose later looks supersede it in the model context (#153). */
 export interface ToolObservation {
   /** Stable key such as `desktop:window:Calc`; only the latest result per key is sent in full. */
@@ -45,6 +40,11 @@ export interface ToolObservation {
   label: string;
 }
 
+/**
+ * One piece of a message. A message can mix text, images, tool calls and tool results. Order carries
+ * meaning: the tool results of a step follow the assistant message that asked for them. The array is
+ * stored as `jsonb`, so every part must stay JSON-safe (see {@link sanitizeMessage}).
+ */
 export type ContentPart =
   | {
       /** A text part: the reply, a note, or a tool's output. */
