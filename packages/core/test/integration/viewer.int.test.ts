@@ -12,6 +12,7 @@ import { ShitsujiSandboxDriver } from '../../src/adapters/sandbox/shitsuji/Shits
 import { startApiServer, type RunningApi } from '../../src/composition/apiServer.js';
 import { asId, type OwnerId } from '../../src/domain/model/ids.js';
 import type { ApiDeps } from '../../src/interfaces/http/createApi.js';
+import { testLabelFlags } from './testResources.js';
 import type {
   DesktopA11yTree,
   SandboxExec,
@@ -258,10 +259,10 @@ beforeAll(async () => {
     docker(['build', '-f', 'docker/sandbox-desktop/Dockerfile', '-t', SANDBOX_IMAGE, '.']);
   }
 
-  docker(['network', 'create', '--label', 'shitsuji.test=1', '--internal', network]);
-  docker(['network', 'create', '--label', 'shitsuji.test=1', ctl]);
+  docker(['network', 'create', ...testLabelFlags(), '--internal', network]);
+  docker(['network', 'create', ...testLabelFlags(), ctl]);
   for (const volume of [workspaceVolume, handoffVolume, homeVolume]) {
-    docker(['volume', 'create', '--label', 'shitsuji.test=1', volume]);
+    docker(['volume', 'create', ...testLabelFlags(), volume]);
   }
   controlPort = await freePort();
   viewerPort = await freePort();
@@ -272,8 +273,7 @@ beforeAll(async () => {
     '-d',
     '--name',
     sandbox,
-    '--label',
-    'shitsuji.test=1',
+    ...testLabelFlags(),
     '--memory',
     '3g',
     '--memory-swap',
@@ -324,8 +324,7 @@ beforeAll(async () => {
     '-d',
     '--name',
     gateway,
-    '--label',
-    'shitsuji.test=1',
+    ...testLabelFlags(),
     '--memory',
     '256m',
     '--memory-swap',

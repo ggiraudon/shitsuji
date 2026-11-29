@@ -53,9 +53,11 @@ Work is tracked in GitHub issues on `ggiraudon/shitsuji`; the docs stay the spec
 - Line endings are **LF** (enforced by `.gitattributes`).
 - **Memory is capped.** Every Compose service has a `mem_limit` (core 1g, postgres 1g, sandbox 6g, the
   sidecars 128-512m; the values and reasons are in `compose.yaml`). The integration tests start their
-  containers with `--memory`/`--memory-swap`, label them `shitsuji.test=1`, and `globalSetup` removes a
-  killed run's leftovers before the next run. Docker Desktop's WSL2 VM itself is not capped in the repo;
-  a runaway that keeps growing with no activity is a bug to report, not something to raise.
+  containers with `--memory`/`--memory-swap` and label them `shitsuji.test=1` plus the owning pid and
+  start time; `globalSetup` removes only leftovers whose pid is gone (or that are older than six
+  hours), so another worktree's live run is untouched. Docker Desktop's WSL2 VM itself is not capped
+  in the repo; a runaway that keeps growing with no activity is a bug to report, not something to
+  raise.
 - Docker Desktop mounts Windows folders slowly and file watching across them is unreliable. So dev containers
   keep `node_modules` and database data in named volumes and run watchers inside the container.
 - Compose files must run unchanged on a plain Linux host: no Windows paths, no `host.docker.internal`, and no
