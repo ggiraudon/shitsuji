@@ -3,6 +3,8 @@
 name: shitsuji
 
 services:
+  # Every service has a mem_limit so one runaway container cannot take the whole WSL VM (#162).
+  # These are starting points: check `docker stats` on a live run before lowering them.
   core:
     image: shitsuji/core
     build:
@@ -74,6 +76,8 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+    # Memory cap (#162): the agent process and its model streams.
+    mem_limit: 1g
     restart: unless-stopped
 
   # Self-hosted web search for web.search (decision Q2). Reached only by core; no published port.
@@ -87,6 +91,8 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETGID, SETUID]
     security_opt: ['no-new-privileges:true']
+    # Memory cap (#162): a small search front end.
+    mem_limit: 512m
     restart: unless-stopped
 
   postgres:
@@ -103,6 +109,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    # Memory cap (#162): the database; the data set stays small.
+    mem_limit: 1g
     restart: unless-stopped
 
   # Prepares the files the sandbox needs in the shared volume before its containers are created
@@ -132,6 +140,8 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+    # Memory cap (#162): a one-shot mkdir and seed.
+    mem_limit: 128m
     restart: 'no'
 
   # The token's directory (S48): root owns it, core is in group 1002, and 0770 keeps commands
@@ -164,6 +174,8 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, FOWNER]
     security_opt: ['no-new-privileges:true']
+    # Memory cap (#162): a one-shot token write.
+    mem_limit: 128m
     restart: 'no'
 
   # Builds the workspace-only base image the desktop layer starts FROM, and the gateway uses. It
@@ -181,6 +193,8 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+    # Memory cap (#162): a one-shot exit that only builds the base image.
+    mem_limit: 256m
     restart: 'no'
 
   # The sandbox itself (F08, S48; F10 in S50). No `user:`: the entrypoint starts as root, takes the
@@ -194,6 +208,7 @@ services:
       dockerfile: docker/sandbox-desktop/Dockerfile
     init: true
     pids_limit: 2048
+    # Memory cap (#162): LibreOffice, Xvfb, Chromium and the VNC servers.
     mem_limit: 6g
     cpus: 2
     shm_size: 1g
@@ -282,6 +297,8 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    # Memory cap (#162): a port relay.
+    mem_limit: 256m
     restart: unless-stopped
 
   # The sandbox's only way out (F08, S47). On the `sandbox` network only; no published port, so only
@@ -322,6 +339,8 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    # Memory cap (#162): a proxy with a few connections.
+    mem_limit: 256m
     restart: unless-stopped
 
   # OpenSandbox, used only as a running service from its published images (S43 spike, F08). Off by
@@ -341,6 +360,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./docker/opensandbox/sandbox.toml:/etc/opensandbox/config.toml:ro
       - opensandbox-data:/var/lib/opensandbox
+    # Memory cap (#162): the spike control server.
+    mem_limit: 512m
     restart: 'no'
 
 networks:
