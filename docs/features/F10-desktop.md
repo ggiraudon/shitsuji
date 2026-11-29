@@ -423,7 +423,8 @@ The prompt includes a short computer-use section: `desktop.inspect` first, pixel
 After the live run it also says to try a shortcut, a cell name or one batch of `{type}`/`{key}` steps
 before reading the tree again; that a new dialog is found by inspecting its application (`soffice`),
 not the window that opened it; that a save dialog takes a plain name or a full path rather than
-`workspace/…`; and that an `(offscreen)` node is not something to click by pixel.
+`workspace/…`; that an `(offscreen)` node is not something to click by pixel; and that an app's
+overwrite prompt is answered rather than dodged by moving the existing file.
 
 ### Take control
 
@@ -433,7 +434,9 @@ The desktop has two modes, held by `SandboxService` and reset to `agent` in ever
 - In **owner** mode the viewer gets the full-control stream. Every writing action of `computer.act`,
   `desktop.act` and `desktop.window` is refused with a clear message; `screenshot`, `ocr`,
   `desktop.inspect` (including its `find` query), `desktop.wait` and `desktop.windows` still work, so
-  the agent can look but not act. The full-control VNC password is
+  the agent can look but not act. A running turn is also paused (`waiting`): a model call already in
+  flight is discarded when it returns, none of its tool calls runs, and Give back resumes the turn with
+  the fresh look first (#154). The full-control VNC password is
   only returned by core's cookie-gated credentials route while the mode is owner, and the stream
   only goes through core.
 
