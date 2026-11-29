@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BrowserContext } from 'playwright-core';
 import { BrowserService, profileDirFor, SerialQueue } from '../src/browser.js';
+import type { BrowserLauncher } from '../src/browser.js';
 
 describe('the browser session queue (F09, S57)', () => {
   it('runs one job at a time, in the order they arrived', async () => {
@@ -86,6 +87,38 @@ describe('the browser deadline (F09, S57)', () => {
     await expect(service.open('s1')).rejects.toThrow(/did not answer/);
     // The queue only moved on after the launcher settled; the late context is already closed.
     expect(closed).toBe(true);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('the browser deadline with a stuck launch (F09, S57)', () => {
+  it('moves on after the settle cap instead of waiting for a launch that never resolves', async () => {
+    let launches = 0;
+    const launcher: BrowserLauncher = async () => {
+      launches += 1;
+      return new Promise<BrowserContext>(() => undefined);
+    };
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-stuck-'));
+    const service = new BrowserService(
+      {
+        profilesRoot: root,
+        downloadsDir: path.join(root, 'downloads'),
+        chromiumPath: '/does/not/exist',
+        display: ':0',
+        timeoutMs: 5,
+        deadlineSettleMs: 20,
+        log: () => undefined,
+      },
+      launcher,
+    );
+    service.start();
+
+    const started = Date.now();
+    await expect(service.open('stuck')).rejects.toThrow(/did not answer/);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // The queue is free: a second call launches again rather than hanging behind the first.
+    await expect(service.open('stuck')).rejects.toThrow(/did not answer/);
+    expect(launches).toBe(2);
     fs.rmSync(root, { recursive: true, force: true });
   });
 });

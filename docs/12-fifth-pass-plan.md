@@ -222,8 +222,8 @@ raw CDP session on the page for S58. The image's `chromium-capped` wrapper re-ex
 inheritable, ambient and bounding capability sets and `no-new-privs`, because it would otherwise inherit
 sandboxd's ambient `setuid,setgid,setpcap,kill`; `--no-sandbox` is acceptable then because the container has
 no capabilities, no setuid binaries and no-new-privs. One persistent context per session lives under
-`/data/browser-profiles` (uid 1001, 0700), calls are serialized, a 60 s deadline waits for the abandoned
-call before killing the browser, and downloads go to `/workspace/downloads`. Navigation accepts `http:`,
+`/data/browser-profiles` (uid 1001, 0700), calls are serialized, a 60 s deadline kills first and waits at
+most 5 s for the abandoned call before killing again, and downloads go to `/workspace/downloads`. Navigation accepts `http:`,
 `https:`, an inert `data:` page (the integration fixture) and `about:blank` only; a session or profile name
 cannot be `.`/`..`, and the resolved profile path must stay under the volume. The integration test reads a
 fixture title, sees a stable frame hash, cannot read the profile folder as uid 1000, finds no 9222/CDP port,

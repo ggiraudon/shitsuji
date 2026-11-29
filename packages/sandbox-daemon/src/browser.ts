@@ -41,6 +41,8 @@ interface SessionSlot {
   title: string;
   /** True after a deadline killed the browser; the next call launches a fresh one. */
   dead: boolean;
+  /** Bumped by every call, so an abandoned launch cannot install over a newer call. */
+  generation: number;
   /** Serializes every call on this session. */
   readonly queue: SerialQueue;
 }
@@ -57,6 +59,8 @@ export interface BrowserServiceOptions {
   display: string;
   /** One call's deadline; a missed call kills the browser and is never retried. */
   timeoutMs: number;
+  /** How long a timed-out call may take to settle before the queue moves on; 5 s by default. */
+  deadlineSettleMs?: number;
   /** Structured log; only warnings and lifecycle lines are written. */
   log: (level: 'info' | 'warn', message: string) => void;
 }
@@ -158,6 +162,7 @@ export class BrowserService {
       url: 'about:blank',
       title: '',
       dead: true,
+      generation: 0,
       queue: new SerialQueue(),
     };
     this.sessions.set(sessionId, slot);
@@ -252,26 +257,32 @@ export class BrowserService {
 
   /** One serialized call with the deadline; `launch` starts a browser a timeout killed. */
   private run<T>(slot: SessionSlot, work: () => Promise<T>, launch = false): Promise<T> {
-    return slot.queue.run(() =>
-      this.deadline(
+    return slot.queue.run(() => {
+      // Bumped per call: a launch abandoned by an earlier call must not install its context over
+      // this one, and it must not kill this call's context when it finally settles.
+      const generation = ++slot.generation;
+      return this.deadline(
         slot,
+        generation,
         (async () => {
-          if (slot.dead) await this.launch(slot);
+          if (slot.dead) await this.launch(slot, generation);
           if (launch) return undefined as T;
           return work();
         })(),
-      ),
-    );
+      );
+    });
   }
 
   /** Starts Chromium for this session, or restarts it after a timeout killed it. */
-  private async launch(slot: SessionSlot): Promise<void> {
+  private async launch(slot: SessionSlot, generation: number): Promise<void> {
     fs.mkdirSync(slot.profileDir, { recursive: true, mode: 0o700 });
     fs.chmodSync(slot.profileDir, 0o700);
     try {
       const context = await this.launcher(slot.profileDir, {
         executablePath: this.options.chromiumPath,
         headless: false,
+        // Playwright's own default is 180 s; a call may never outlive its deadline.
+        timeout: this.options.timeoutMs,
         viewport: { width: 1920, height: 1080 },
         acceptDownloads: true,
         downloadsPath: this.options.downloadsDir,
@@ -284,6 +295,11 @@ export class BrowserService {
         ],
         env: this.browserEnv(),
       });
+      if (slot.generation !== generation) {
+        // The call that asked for this left; never install a context over a newer call's.
+        await context.close().catch(() => undefined);
+        throw new SandboxHttpError(503, 'internal', 'The browser launch was abandoned.');
+      }
       const page = context.pages()[0] ?? (await context.newPage());
       const cdp = await context.newCDPSession(page);
       slot.context = context;
@@ -310,11 +326,13 @@ export class BrowserService {
   }
 
   /**
-   * Races one call against its deadline. On a miss the queue still waits for the abandoned work to
-   * settle, then kills whatever it created (a late launch), so a context installed after the caller
-   * was told "timeout" cannot stay alive. The call is never repeated.
+   * Races one call against its deadline. On a miss it kills first (closing the context makes a
+   * pending `goto` reject quickly), waits at most the settle cap for the abandoned call, then kills
+   * again for anything a late launch installed. A launch that lands after the cap is closed by the
+   * generation guard in `launch`, and one that lands here is closed by `work`'s completion handler.
+   * The call is never repeated.
    */
-  private async deadline<T>(slot: SessionSlot, work: Promise<T>): Promise<T> {
+  private async deadline<T>(slot: SessionSlot, generation: number, work: Promise<T>): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     let expired = false;
     const timeout = new SandboxHttpError(
@@ -333,10 +351,21 @@ export class BrowserService {
       return await Promise.race([work, expiry]);
     } catch (error) {
       if (!expired) throw error;
-      // Let the slow call finish first: a launch that lands after the deadline is killed here,
-      // before the queue moves on to the next call.
-      await work.catch(() => undefined);
       await this.kill(slot);
+      await Promise.race([
+        work.catch(() => undefined),
+        new Promise<void>((resolve) => {
+          const settle = setTimeout(resolve, this.options.deadlineSettleMs ?? 5_000);
+          settle.unref?.();
+        }),
+      ]);
+      await this.kill(slot);
+      // If the abandoned work settles even later, it must not leave its context behind. A newer
+      // call has bumped the generation, and `launch` refuses to install over it.
+      void work.then(
+        () => (slot.generation === generation ? this.kill(slot) : undefined),
+        () => undefined,
+      );
       throw timeout;
     } finally {
       if (timer) clearTimeout(timer);
