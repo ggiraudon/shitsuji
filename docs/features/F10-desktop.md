@@ -98,7 +98,11 @@ view-only VNC password until you take control. CDP stays inside the container (Y
 
 `docker/sandbox-desktop` is `FROM shitsuji/sandbox`, so the workspace, the Python venv, the token rules
 and the capability split stay exactly as F08 built them; only a desktop layer is added. Build order
-matters: build and tag `shitsuji/sandbox` first, which Compose does with its `sandbox-base` service.
+matters: Compose gives the desktop build `sandbox-base` as a **named build context**
+(`additional_contexts: { sandbox-base: service:sandbox-base }`), and the Dockerfile starts from it, so
+`docker compose build` builds the base first instead of racing it and baking whatever
+`shitsuji/sandbox` tag was already local (#149). The integration test's own image build does the same
+by always rebuilding `shitsuji/sandbox` before the desktop image when it has to build it.
 
 - Package list (no recommends): XFCE, Xvfb and x11vnc, D-Bus and AT-SPI (`python3-gi`,
   `gir1.2-atspi-2.0`, `python3-pyatspi`), Chromium, LibreOffice with the GTK VCL plugin, Thunar,

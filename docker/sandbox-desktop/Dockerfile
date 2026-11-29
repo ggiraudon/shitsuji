@@ -15,7 +15,9 @@
 # and cannot read them.
 
 # The base image is the untagged local build by default, which is what Compose's `sandbox-base`
-# service tags. Integration builds pass the base tag explicitly so they never depend on `latest`.
+# service tags; Compose also passes its image as the `sandbox-base` named build context so the
+# desktop build always waits for it. Integration builds pass the tag explicitly so they never
+# depend on `latest`.
 ARG SANDBOX_BASE=shitsuji/sandbox
 FROM ${SANDBOX_BASE}
 
