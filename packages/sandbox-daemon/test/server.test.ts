@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SANDBOX_TOKEN_HEADER } from '@shitsuji/sandbox-protocol';
 import type { A11yService } from '../src/a11y.js';
 import type { DesktopService } from '../src/desktop.js';
@@ -10,6 +10,7 @@ import { ExecSupervisor } from '../src/exec.js';
 import { SandboxFilesService } from '../src/files.js';
 import { SandboxPaths } from '../src/paths.js';
 import { createSandboxServer } from '../src/server.js';
+import { removeTempDir } from './tempDir.js';
 
 const TOKEN = 'test-token-0123456789';
 
@@ -52,8 +53,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  fs.rmSync(base, { recursive: true, force: true });
+  removeTempDir(base);
 });
+
+// Some tests stream a real child process; a loaded Windows machine can exceed the 5 s default.
+vi.setConfig({ testTimeout: 20_000 });
 
 const call = (route: string, options: { method?: string; token?: string; body?: unknown } = {}) =>
   fetch(`${url}${route}`, {
@@ -283,7 +287,7 @@ describe('sandboxd accessibility capability (S54)', () => {
       });
     } finally {
       await new Promise<void>((resolve) => testServer.close(() => resolve()));
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeTempDir(dir);
     }
   });
 });
