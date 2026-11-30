@@ -89,6 +89,19 @@ See [14-plugin-architecture.md](14-plugin-architecture.md).
 | Z4 | **Catalogue format:** our own small JSON index (delegated to Claude); an importer for MCP registry entries can come later |
 | Z5 | **Timing:** after the browser (S62), as part of the sixth pass with F12 and F18 (delegated to Claude): M1 and M2 early, M3 with F18's MCP support |
 
+### Sixth pass: web UI (proposed 2026-11-30)
+
+The owner asked to get a web UI going so Shitsuji can be used for real; these are Claude's proposals for
+[15-web-ui-pass-plan.md](15-web-ui-pass-plan.md), open to the owner's veto.
+
+| # | Decision |
+|---|----------|
+| W1 | **React + Vite + TypeScript** in `packages/web`; plain CSS with custom properties (light and dark), no UI framework; Markdown with raw HTML off |
+| W2 | **Served by `core`** as static files at `/` with an `index.html` fallback, on the API's port: one origin, no CORS |
+| W3 | **Owner key once**, exchanged for an HttpOnly, SameSite=Strict session cookie like the viewer's; `/api/*` and the events socket accept it besides the Bearer key; state-changing requests also need a matching `Origin` |
+| W4 | **One chat**: the owner's main thread, shared with Telegram; no chat list yet |
+| W5 | **Installable web app**: a manifest and icons, no API caching in a service worker, no push service. A native desktop shell (Tauri preferred over Electron) is later |
+
 Still open: D2 for the web UI, D3–D5, M2, M4, P3–P5.
 
 ## Architecture

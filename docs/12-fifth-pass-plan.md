@@ -1,6 +1,7 @@
 # Fifth pass plan: F10 desktop, then F09 browser
 
-> **Status:** in progress (S50-S56 done; S57-S62 planned).
+> **Status:** in progress (S50–S58 and S60 done; S59 finishing). S61 and S62 fold into S69 of the
+> [web UI pass](15-web-ui-pass-plan.md); S61's eval scenarios and targets move to a later pass.
 
 The fifth pass finishes most of Phase 2 ("its own computer"). The sandbox from the fourth pass gets a
 graphical desktop that you can watch, the agent learns to use it (structure first, pixels last), and its

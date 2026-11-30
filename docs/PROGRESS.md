@@ -246,7 +246,19 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       integration test sets a cookie in a takeover, sees the batch stop, and finds the cookie after a
       container restart.)*
 - [ ] **S61** The browser end to end
-- [ ] **S62** Live check and docs
+- [ ] **S62** Live check and docs (folded into S69)
+
+## Sixth pass steps
+
+The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
+
+- [ ] **S63** The web package and sign-in
+- [ ] **S64** Chat
+- [ ] **S65** Approvals and activity
+- [ ] **S66** Files and images
+- [ ] **S67** Computer and usage
+- [ ] **S68** Phone and install
+- [ ] **S69** Live use
 
 ## Acceptance criteria by feature
 
