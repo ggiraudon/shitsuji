@@ -132,6 +132,10 @@ committing on the result.
 - Unit tests use the in-memory adapters, and make no network or Docker calls.
 - Model adapters are tested against recorded HTTP fixtures. **No live model calls in tests.**
 - Postgres adapters are tested against real Postgres (Testcontainers), not mocks.
+- **Windows flake rules:** package suites run one after another (`--workspace-concurrency=1`), core
+  and daemon vitest use forked workers with a cap (4 and 2), test temp directories are removed with
+  retries, and a test that spawns a process and measures its timeout gets a 20 s per-file timeout.
+  Don't tighten these to make the suite look faster.
 - **One desktop integration file at a time** (`viewer.int.test.ts`, and later the browser desktop test):
   each starts a 3 GB sandbox with LibreOffice, Xvfb and two VNC servers. Several worktrees running one
   at once exhaust the machine and make the timing tests flaky. When the build cache has grown (several
