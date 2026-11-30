@@ -77,6 +77,18 @@ capability (F15).
 | Y4 | The desktop is **always on** in the fifth pass. Idle stop and start-on-demand come later |
 | Y5 | **Browser vision is the chat model**: `deepseek/deepseek-flash` (M1) reports `input_modalities` text and image and a **1,048,576-token** context, and read a test PNG correctly for about **230 input tokens**. The screenshot rides on the **same chat call** for the current step; there is no separate vision round trip. The text snapshot stays the default, and S58 measures a full 1920×1080 capture against a scaled one |
 
+### Plugin architecture (decided 2026-11-30)
+
+See [14-plugin-architecture.md](14-plugin-architecture.md).
+
+| # | Decision |
+|---|----------|
+| Z1 | **No signatures** in the first phases: technical feasibility comes first. Integrity is a pinned commit plus a content digest. Publisher keys and signed releases are a much later phase (M7) |
+| Z2 | **Third-party plugins need no signature**, in any tier. Before install you get a **clear warning of the access** the plugin will have and **accept the risk**; a core (tier 3) plugin warns of full access and needs an explicit confirmation |
+| Z3 | **Updates that keep or narrow permissions install on their own** when their repository or catalogue is marked trusted by you, at your own risk. An update that widens permissions always asks again |
+| Z4 | **Catalogue format:** our own small JSON index (delegated to Claude); an importer for MCP registry entries can come later |
+| Z5 | **Timing:** after the browser (S62), as part of the sixth pass with F12 and F18 (delegated to Claude): M1 and M2 early, M3 with F18's MCP support |
+
 Still open: D2 for the web UI, D3–D5, M2, M4, P3–P5.
 
 ## Architecture
