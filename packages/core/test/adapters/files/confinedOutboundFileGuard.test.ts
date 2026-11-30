@@ -31,8 +31,26 @@ describe('ConfinedOutboundFileGuard (#45)', () => {
     const inWorkspace = write(path.join(workspace, 'notes', 'report.md'));
     const inHandoff = write(path.join(handoff, 'outbox', 'photo.jpg'));
 
-    expect(await guard().confine(inWorkspace)).toBe(fs.realpathSync(inWorkspace));
-    expect(await guard().confine(inHandoff)).toBe(fs.realpathSync(inHandoff));
+    const fromWorkspace = await guard().confine(inWorkspace);
+    const fromHandoff = await guard().confine(inHandoff);
+    expect(Buffer.from(fromWorkspace.bytes).toString()).toBe('x');
+    expect(Buffer.from(fromHandoff.bytes).toString()).toBe('x');
+  });
+
+  it('returns the bytes it read, even when the folder is swapped for a link afterwards (#45)', async () => {
+    const folder = path.join(handoff, 'outbox');
+    const file = write(path.join(folder, 'report.txt'), 'the original report');
+    const outside = path.join(dataDir, 'outside');
+    write(path.join(outside, 'report.txt'), 'the owner key');
+
+    const confined = await guard().confine(file);
+    // A folder inside handoff becomes a link to an outside folder after the check: the path would
+    // now resolve to the secret, but the guard already read the original bytes.
+    fs.rmSync(folder, { recursive: true, force: true });
+    fs.symlinkSync(outside, folder, 'junction');
+
+    expect(Buffer.from(confined.bytes).toString()).toBe('the original report');
+    expect(Buffer.from(confined.bytes).toString()).not.toContain('the owner key');
   });
 
   it('refuses a file next to them, such as the owner key or .env', async () => {

@@ -455,9 +455,9 @@ export class Shitsuji {
     const parts: OutboundPart[] = [];
     if (text) parts.push({ kind: 'text', markdown: text });
     for (const file of files) {
-      let path: string;
+      let bytes: Uint8Array;
       try {
-        path = await this.confinedPath(file);
+        bytes = await this.confinedBytes(file);
       } catch (error) {
         this.log.error('Refusing to send a file outside the workspace and handoff folders', {
           fileName: file.name,
@@ -469,7 +469,7 @@ export class Shitsuji {
         kind: 'file',
         fileRef: {
           name: file.name,
-          path,
+          bytes,
           ...(file.mediaType && { mediaType: file.mediaType }),
         },
         ...(file.caption && { caption: file.caption }),
@@ -490,15 +490,16 @@ export class Shitsuji {
   }
 
   /**
-   * The path a channel may read `file` from, or a throw naming why it may not leave core (#45). A
+   * The bytes of `file` a channel may send, or a throw naming why it may not leave core (#45). A
    * tool result's `files` is outside input, so nothing is trusted by default: a process with no guard
-   * sends no file at all, rather than sending whatever a plugin or an MCP server named.
+   * sends no file at all, rather than sending whatever a plugin or an MCP server named. The guard
+   * opens and reads the file once, so the channel never reads a path that could be swapped.
    */
-  private async confinedPath(file: OutboundFile): Promise<string> {
+  private async confinedBytes(file: OutboundFile): Promise<Uint8Array> {
     if (!this.outboundFiles) {
       throw new OutboundFileRefused(file.path, 'this process has no outbound file guard');
     }
-    return this.outboundFiles.confine(file.path);
+    return (await this.outboundFiles.confine(file.path)).bytes;
   }
 }
 

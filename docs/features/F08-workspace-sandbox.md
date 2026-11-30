@@ -172,8 +172,9 @@ output over 1 MiB keeps its head and tail for the model and the whole of it goes
 `workspace.send` is `external`, its bytes come over the files port and are staged in
 `<dataDir>/handoff/outbox` for the channel (so an image or a PDF arrives unchanged, whichever driver
 runs), and a shipped rule always allows it without a card (X4), merged with the owner's rules so an
-owner's `ask` or `deny` rule still overrides it. Delivery sends only a file whose real path is inside the
-workspace or the handoff folder, whichever tool named it (#45).
+owner's `ask` or `deny` rule still overrides it. Delivery sends only the bytes of a file it opened and
+checked inside the workspace or the handoff folder, so a folder or file swapped for a symlink afterwards
+cannot redirect the read (#45).
 
 **What S40 builds.** The port above, the tool definitions moved to `application/sandbox/tools`, and the
 `host` driver in `adapters/sandbox/host`: the workspace root, its path confinement, and exec as a child

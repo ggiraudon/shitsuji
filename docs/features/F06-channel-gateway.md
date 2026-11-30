@@ -118,10 +118,12 @@ class ChannelGateway implements InboundSink {
 - **Files back.** A tool result can carry `files` (the `workspace.send` tool does); the turn publishes them on
   `turn.status` and the reply reaches the channel as file parts, which Telegram sends as documents (the tool
   refuses files above 48 MB, keeping under Telegram's 50 MB bot limit). The paths in `data.files` are **not**
-  trusted: delivery attaches a file only when its real path is inside the workspace or `<dataDir>/handoff`,
-  and drops any other with a logged `outbound_file_refused` error while the rest of the reply still goes out.
-  A plugin, an MCP server or a tool the agent writes itself (F19–F21) therefore cannot send `.env`, the owner
-  key or any other file the core process can read (#45).
+  trusted: delivery opens each file, checks `fstat` says it is a regular file and its real path is inside the
+  workspace or `<dataDir>/handoff`, then sends the bytes read from that same open handle, so a folder or file
+  swapped for a symlink afterwards cannot redirect the read. Any other path is dropped with a logged
+  `outbound_file_refused` error while the rest of the reply still goes out. A plugin, an MCP server or a tool
+  the agent writes itself (F19-F21) therefore cannot send `.env`, the owner key or any other file the core
+  process can read (#45).
 
 S31 builds the first slice of this: `ChannelGateway`, channel bindings (with a per-chat session so `/new`
 works), `PairingService` (short-lived, single-use codes issued from `POST /api/pair` and shown by the TUI's
@@ -151,9 +153,9 @@ escaping and paragraph splitting, and one "Working…" message removed when the 
 
 S33 adds the files: the transport maps document, photo and voice updates, downloads them with `getFile`,
 and the adapter stores them with a safe, unique name in `<dataDir>/handoff` before telling the gateway where
-they are; a download failure loses the file, not the message. Outbound, the adapter reads each file part and
-sends it with `sendDocument`, keeping the text when a file cannot be read. Approval keyboards arrive with
-S37; speech-to-text for F23.
+they are; a download failure loses the file, not the message. Outbound, delivery opens each file, checks it
+and reads its bytes once; the adapter sends those bytes with `sendDocument` and never reads the path again,
+keeping the text when a file has no bytes. Approval keyboards arrive with S37; speech-to-text for F23.
 
 ## Changes to existing code
 
@@ -165,8 +167,8 @@ S37; speech-to-text for F23.
 | `channels/WebhookChannel.ts` | `adapters/channels/WebhookChannelAdapter.ts`: answers its POST with the reply now. Because the caller reads the answer, a POST needs the owner key (`Authorization: Bearer`, 401 without it) and the server listens on `127.0.0.1` unless `channels.webhook.host` is set ([#34](https://github.com/ggiraudon/shitsuji/issues/34)). Signed requests from other services and a real trigger for [F16](F16-scheduler-and-routines.md) come later |
 | `adapters/files/HandoffStore.ts` | New (S33): saves channel attachments in `<dataDir>/handoff` with a safe, unique name (T2) |
 | `adapters/tools/workspace.ts` | New `workspace.send` (S33, effect `external` since S41); `resolveRead` lets the read and list tools reach the handoff folder, and `WorkspaceRoot` gained read-only extra roots |
-| `adapters/files/ConfinedOutboundFileGuard.ts` | New (#45): resolves the file and its roots with `realpath` and refuses a path outside them, or one that leaves them through a link; delivery drops that file and logs it |
-| `ports/OutboundFileGuard.ts` | New (#45): the check a file passes before a channel may read it |
+| `adapters/files/ConfinedOutboundFileGuard.ts` | New (#45): opens the file, checks `fstat` says a regular file and its real path is inside a root, and returns the bytes read from that handle; delivery drops a refused file and logs it |
+| `ports/OutboundFileGuard.ts` | New (#45): the check a file passes before a channel may send it; it hands delivery the bytes, not a path to read again |
 | `ports/Tool.ts` | `OutboundFile` and `outboundFiles()` (S33): a tool result may name files for the reply; their paths are checked at delivery (#45) |
 
 ## Acceptance criteria

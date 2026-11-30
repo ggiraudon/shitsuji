@@ -9,6 +9,7 @@ import { createShitsuji, OWNER_ID } from '../../src/composition/createShitsuji.j
 import { InMemoryRepositories } from '../../src/adapters/memory/InMemoryRepositories.js';
 import { loadPluginsFromDirectory } from '../../src/composition/loadPluginsFromDirectory.js';
 import type { ShitsujiPlugin } from '../../src/ports/Plugin.js';
+import type { OutboundPart } from '../../src/ports/ChannelAdapter.js';
 import { BaseTool, type ToolOutput } from '../../src/ports/Tool.js';
 import { Turn } from '../../src/domain/model/Turn.js';
 import { SandboxUnavailable } from '../../src/domain/errors.js';
@@ -31,6 +32,14 @@ const judgeFixture = (name: string) =>
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/trust', name),
     'utf8',
   );
+
+/** The bytes of a file part, so a test can compare what a channel would send (#45). */
+const bytesOf = (part: OutboundPart): Uint8Array => {
+  if (part.kind !== 'file' || !part.fileRef.bytes) {
+    throw new Error('not a file part with bytes');
+  }
+  return part.fileRef.bytes;
+};
 
 /** A model that never answers unless the turn is stopped, so /stop lands while it runs (#68). */
 class HangingProvider implements ModelProvider {
@@ -252,14 +261,15 @@ describe('createShitsuji', () => {
     // The bytes come out of the sandbox and are staged for the channel, unchanged (S41).
     const staged = path.join(dataDir, 'handoff', 'outbox', 'report.pdf');
     expect(fs.readFileSync(staged, 'utf8')).toBe('pdf');
-    expect(channel.delivered[0]!.parts).toEqual([
-      { kind: 'text', markdown: 'Here is the report.' },
-      {
-        kind: 'file',
-        fileRef: { name: 'report.pdf', path: staged, mediaType: 'application/pdf' },
-        caption: 'The report',
-      },
-    ]);
+    const parts = channel.delivered[0]!.parts;
+    expect(parts[0]).toEqual({ kind: 'text', markdown: 'Here is the report.' });
+    expect(parts[1]).toMatchObject({
+      kind: 'file',
+      fileRef: { name: 'report.pdf', mediaType: 'application/pdf' },
+      caption: 'The report',
+    });
+    // Delivery sends the bytes the guard read, not the staged path (F06, #45).
+    expect(Buffer.from(bytesOf(parts[1]!)).toString()).toBe('pdf');
     await shitsuji.stop();
   });
 
@@ -343,10 +353,11 @@ describe('createShitsuji', () => {
     channel.receive('Send me the report', 'chat-42');
     await until(() => channel.sent.length > 0);
 
-    expect(channel.delivered[0]!.parts).toEqual([
-      { kind: 'text', markdown: 'Here it is.' },
-      { kind: 'file', fileRef: { name: 'owner.key', path: fs.realpathSync(report) } },
-    ]);
+    expect(channel.sent[0]!.message).toContain('Here it is.');
+    const parts = channel.delivered[0]!.parts;
+    expect(parts[0]).toEqual({ kind: 'text', markdown: 'Here it is.' });
+    expect(parts[1]).toMatchObject({ kind: 'file', fileRef: { name: 'owner.key' } });
+    expect(Buffer.from(bytesOf(parts[1]!)).toString()).toBe('the report');
     await shitsuji.stop();
   });
 

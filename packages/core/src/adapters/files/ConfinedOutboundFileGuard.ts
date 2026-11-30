@@ -1,13 +1,14 @@
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { OutboundFileRefused } from '../../domain/errors.js';
-import type { OutboundFileGuard } from '../../ports/OutboundFileGuard.js';
+import type { ConfinedOutboundFile, OutboundFileGuard } from '../../ports/OutboundFileGuard.js';
 
 /**
  * Lets a reply attach only files inside the roots it was built with: the workspace and the handoff
- * folder (F06, #45). The file and every root are resolved with `realpath` before they are compared, so
- * a symlink pointing out of a root is refused as well, and the resolved path is what the channel
- * adapter reads. A relative path is refused outright: a tool result must name an absolute one.
+ * folder (F06, #45). The file is opened and its handle checked (`fstat`: a regular file) before its
+ * real path is compared with every root, so a symlink pointing out of a root is refused as well, and
+ * the bytes are read from that same open handle. The channel never sees the path again, so a folder
+ * or file swapped for a symlink after this call cannot redirect the read.
  */
 export class ConfinedOutboundFileGuard implements OutboundFileGuard {
   constructor(
@@ -15,16 +16,36 @@ export class ConfinedOutboundFileGuard implements OutboundFileGuard {
     private readonly roots: readonly string[],
   ) {}
 
-  /** Returns the real path when it is inside a root, and throws `OutboundFileRefused` otherwise. */
-  async confine(file: string): Promise<string> {
+  /**
+   * Opens the file, refuses anything that is not a regular file inside a root, and returns the bytes
+   * read from the open handle; throws `OutboundFileRefused` otherwise.
+   */
+  async confine(file: string): Promise<ConfinedOutboundFile> {
     if (!path.isAbsolute(file)) {
       throw new OutboundFileRefused(file, 'the path is not absolute');
     }
-    const real = await realPath(file);
-    for (const root of this.roots) {
-      if (isInside(real, await realPath(root))) return real;
+    let handle: FileHandle;
+    try {
+      handle = await fs.open(file, 'r');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
+      throw new OutboundFileRefused(file, `it could not be opened (${code})`);
     }
-    throw new OutboundFileRefused(file, 'it is outside the workspace and the handoff folder');
+    try {
+      const stats = await handle.stat();
+      if (!stats.isFile()) {
+        throw new OutboundFileRefused(file, 'it is not a regular file');
+      }
+      const real = await realPath(file);
+      for (const root of this.roots) {
+        if (isInside(real, await realPath(root))) {
+          return { bytes: await handle.readFile() };
+        }
+      }
+      throw new OutboundFileRefused(file, 'it is outside the workspace and the handoff folder');
+    } finally {
+      await handle.close();
+    }
   }
 }
 

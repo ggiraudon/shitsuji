@@ -44,11 +44,16 @@ export interface MessageRef {
   messageId?: string;
 }
 
-/** A file to deliver. `path` is readable by the adapter itself, which uploads the bytes. */
+/** A file to deliver: the bytes the guard read, not a path the adapter reads itself (F06, #45). */
 export interface FileRef {
   /** The file name the owner sees, including its extension. */
   name: string;
-  /** Absolute path on the core machine (a staged file or a handoff-folder file, F08, S41). */
+  /**
+   * The bytes read from the checked file before delivery; a channel sends these and never reads the
+   * path again, so swapping the file after the check cannot redirect it (#45).
+   */
+  bytes?: Uint8Array;
+  /** Absolute path on the core machine, for adapters that stage a file themselves (F08, S41). */
   path?: string;
   /** MIME type, when known; channels that care use it to pick photo or document. */
   mediaType?: string;
@@ -77,7 +82,7 @@ export type OutboundPart =
   | {
       /** A document to attach. */
       kind: 'file';
-      /** The file to send; a missing path makes the adapter skip it. */
+      /** The file to send; no bytes makes the adapter skip it. */
       fileRef: FileRef;
       /** Text to show with the file. */
       caption?: string;
