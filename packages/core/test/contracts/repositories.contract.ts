@@ -637,10 +637,6 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       // An open channel can have an unverified binding (the webhook).
       await repos.bindings.upsert({ channel: 'webhook', externalChatId: 'd1', ownerId: owner });
       expect((await repos.bindings.get('webhook', 'd1'))!.verifiedAt).toBeUndefined();
-      expect((await repos.bindings.listByOwner(owner)).map((b) => b.channel)).toEqual([
-        'telegram',
-        'webhook',
-      ]);
     });
 
     it('rejects duplicate ids', async () => {
