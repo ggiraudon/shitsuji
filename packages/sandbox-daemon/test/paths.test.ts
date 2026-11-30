@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SandboxHttpError } from '../src/errors.js';
 import { SandboxPaths } from '../src/paths.js';
+import { removeTempDir } from './tempDir.js';
 
 let base: string;
 let paths: SandboxPaths;
@@ -19,7 +20,7 @@ beforeEach(async () => {
   await paths.start();
 });
 
-afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+afterEach(() => removeTempDir(base));
 
 const codeOf = async (promise: Promise<unknown>) => {
   const error = await promise.catch((e: unknown) => e);

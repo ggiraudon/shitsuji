@@ -254,6 +254,11 @@ The base image is still built separately: the desktop Dockerfile starts from it,
 build waits for the base even under a plain `docker compose build` (#149). The extra desktop
 processes, their uids and their ports belong to [F10](F10-desktop.md).
 
+Every Compose service has a `mem_limit` so a runaway cannot take the whole WSL VM: core and Postgres
+1g, the sandbox 6g, and the sidecars 128-512m (the values and reasons are in `compose.yaml`). The
+integration tests cap their own containers with `--memory` and label them `shitsuji.test=1`, so a
+killed run's leftovers are cleaned before the next one (#162).
+
 Core is **not** on the `sandbox` network (S48): a small `sandboxd-gateway` relay, on `internal` and
 `sandbox` only, forwards core's control port to sandboxd. Without it the sandbox could dial core's
 admin API on the shared bridge, and the `lanBlocked` probe would rightly refuse the driver; Docker
