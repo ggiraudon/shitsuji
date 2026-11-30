@@ -23,6 +23,7 @@ await describeSandboxContract({
   driver: new HostSandboxDriver({
     workspaceDir,
     readDirs: [handoffDir],
+    childPath: process.env.PATH ?? '',
     exec: { enabled: true, maxTimeoutSeconds: 60 },
   }),
   lease: { ownerId: asId<OwnerId>('owner') },

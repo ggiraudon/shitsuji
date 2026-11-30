@@ -14,6 +14,11 @@ export interface HostSandboxOptions {
   workspaceDir: string;
   /** Read-only roots the read tools may reach, e.g. the handoff folder (decision T2). */
   readDirs?: readonly string[];
+  /**
+   * The PATH the exec children start with. Composition supplies the host's, so the adapter reads
+   * no environment itself and a child never inherits the rest of it (F01, #24).
+   */
+  childPath: string;
   /** `tools.exec` from the config; when it is off the sandbox has no exec (decision Q1). */
   exec?: {
     /** Whether `workspace.exec` exists at all in this process. */
@@ -56,7 +61,10 @@ export class HostSandboxDriver implements SandboxDriver {
     return {
       files,
       ...(this.execEnabled && {
-        exec: new HostExec({ maxTimeoutMs: this.options.exec!.maxTimeoutSeconds * 1000 }),
+        exec: new HostExec({
+          maxTimeoutMs: this.options.exec!.maxTimeoutSeconds * 1000,
+          childPath: this.options.childPath,
+        }),
       }),
       egress: new HostEgress(),
       // Nothing to tear down yet: the host has no container. `sandboxd` closes its session here.
