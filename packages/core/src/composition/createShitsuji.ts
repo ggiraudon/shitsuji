@@ -387,6 +387,8 @@ export async function createShitsuji(
       log,
     }),
     vision,
+    trust,
+    approvals,
     log,
     ...(options.sandboxRetry && { retry: options.sandboxRetry }),
   });

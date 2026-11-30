@@ -160,6 +160,49 @@ const fakeBrowser = (): BrowserCapability => ({
   cdp: true,
   open: async () => ({
     navigate: async () => ({ url: 'about:blank', title: '', revision: 0 }),
+    snapshot: async () => ({
+      url: 'about:blank',
+      title: '',
+      revision: 0,
+      snapshot: 's1',
+      lines: [],
+      total: 0,
+      interactive: 0,
+      offset: 0,
+      truncated: false,
+    }),
+    read: async () => ({
+      url: 'about:blank',
+      title: '',
+      text: '',
+      total: 0,
+      offset: 0,
+      truncated: false,
+    }),
+    find: async () => ({
+      url: 'about:blank',
+      title: '',
+      revision: 0,
+      snapshot: 's1',
+      lines: [],
+      total: 0,
+      truncated: false,
+    }),
+    back: async () => ({ url: 'about:blank', title: '', revision: 0, wentBack: false }),
+    act: async () => ({
+      revision: 0,
+      steps: [],
+      added: [],
+      removed: [],
+      changed: [],
+    }),
+    inspectTarget: async () => ({
+      url: 'about:blank',
+      title: '',
+      role: 'button',
+      cookieBanner: false,
+      payment: false,
+    }),
     screenshot: async () => ({
       mediaType: 'image/png',
       data: new Uint8Array(),
@@ -325,11 +368,19 @@ describe('SandboxService (F08, S40)', () => {
         'browser.find',
         'browser.screenshot',
         'browser.back',
+        'browser.type',
+        'browser.click',
+        'browser.press',
+        'browser.select',
+        'browser.check',
+        'browser.upload',
+        'browser.dialog',
+        'browser.act',
       ]),
     );
     for (const tool of withBrowser.tools().filter((entry) => entry.name.startsWith('browser.'))) {
-      expect(tool.effect).toBe('read');
       expect(tool.untrustedOutput).toBe(true);
+      expect(tool.effect === 'read' || tool.effect === 'write_local').toBe(true);
     }
 
     const withoutBrowser = service(

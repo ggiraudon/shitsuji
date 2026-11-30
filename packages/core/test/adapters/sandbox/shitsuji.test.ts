@@ -548,4 +548,54 @@ describe('shitsuji browser (F09, S57)', () => {
     expect(calls[3]!.body).toEqual({ sessionId: 's1', name: 'Hours', exact: true });
     expect(calls[4]!.body).toEqual({ sessionId: 's1' });
   });
+
+  it('acts one step at a time and inspects the target through their routes (S59)', async () => {
+    const { client, calls } = fakeClient({
+      [SANDBOX_ROUTES.browserOpen]: () => ({
+        url: 'about:blank',
+        title: '',
+        revision: 0,
+        persistent: true,
+      }),
+      [SANDBOX_ROUTES.browserAct]: () => ({
+        revision: 3,
+        steps: [{ kind: 'click', ref: 'e9', status: 'Clicked button "Search"' }],
+        added: [],
+        removed: [],
+        changed: [],
+        focused: { ref: 'e9', role: 'button', name: 'Search' },
+      }),
+      [SANDBOX_ROUTES.browserInspect]: () => ({
+        url: 'https://shop.example/checkout',
+        title: 'Checkout',
+        role: 'button',
+        name: 'Place order',
+        form: { method: 'post', action: 'https://shop.example/order' },
+        cookieBanner: false,
+        payment: false,
+      }),
+    });
+    const browser = new ShitsujiBrowser(client);
+    const session = await browser.open(asId<SessionId>('s1'));
+
+    const change = await session.act([{ kind: 'click', ref: 'e9' }], { snapshot: 's12' });
+    expect(change).toMatchObject({ revision: 3, focused: { ref: 'e9', role: 'button' } });
+    expect(change.steps[0]!.status).toBe('Clicked button "Search"');
+
+    const target = await session.inspectTarget({ snapshot: 's12', ref: 'e9' });
+    expect(target.form).toEqual({ method: 'post', action: 'https://shop.example/order' });
+    expect(target.payment).toBe(false);
+
+    expect(calls.map((entry) => entry.route)).toEqual([
+      SANDBOX_ROUTES.browserOpen,
+      SANDBOX_ROUTES.browserAct,
+      SANDBOX_ROUTES.browserInspect,
+    ]);
+    expect(calls[1]!.body).toEqual({
+      sessionId: 's1',
+      snapshot: 's12',
+      steps: [{ kind: 'click', ref: 'e9' }],
+    });
+    expect(calls[2]!.body).toEqual({ sessionId: 's1', snapshot: 's12', ref: 'e9' });
+  });
 });

@@ -547,10 +547,118 @@ export interface BrowserSession {
   find(query: BrowserFindQuery): Promise<BrowserFindResult>;
   /** Goes back one history entry; `wentBack` is false when there was none. */
   back(): Promise<BrowserBackState>;
+  /**
+   * Runs one to ten steps against refs from `snapshot` (S59). Filling, selecting, checking and
+   * uploading are local writes; a click, an accepted dialog or Enter is the batch's one committing
+   * step, classified and judged by the caller before it runs.
+   */
+  act(steps: readonly BrowserStep[], opts: BrowserActOptions): Promise<BrowserPageChange>;
+  /**
+   * Reads the element's role, label, link target and the form a click or Enter would submit, from
+   * its own DOM properties (S59). Never parses page text.
+   */
+  inspectTarget(request: BrowserTargetRequest): Promise<BrowserTargetInfo>;
   /** A PNG of the page viewport, scaled to fit the model, with a hash of its bytes. */
   screenshot(opts?: { scale?: number }): Promise<BrowserImage>;
   /** Closes this session's context. */
   close(): Promise<void>;
+}
+
+/** One step of a browser batch (F09, S59); only the fields its kind uses are set. */
+export type BrowserStepKind = 'type' | 'select' | 'check' | 'upload' | 'press' | 'click' | 'dialog';
+
+/** One step of a browser batch (F09, S59). */
+export interface BrowserStep {
+  /** What the step does. */
+  kind: BrowserStepKind;
+  /** The element from the registered snapshot; required for every kind but press and dialog. */
+  ref?: string;
+  /** Text for type (empty clears the field) or a prompt answer for dialog. */
+  text?: string;
+  /** The option value or label for select. */
+  option?: string;
+  /** The key or chord for press. */
+  key?: string;
+  /** A file in the sandbox for upload. */
+  path?: string;
+  /** True accepts a dialog, false dismisses it. */
+  accept?: boolean;
+  /** The desired state for check; true when omitted. */
+  checked?: boolean;
+}
+
+/** What `act` needs to resolve the steps' refs. */
+export interface BrowserActOptions {
+  /** The snapshot the refs belong to; absent for a dialog-only or bare-key batch. */
+  snapshot?: string;
+  /** How long to let the page settle after the last step; 300 ms by default. */
+  settleMs?: number;
+}
+
+/** What `inspectTarget` addresses. */
+export interface BrowserTargetRequest {
+  /** The registered snapshot the ref belongs to. */
+  snapshot: string;
+  /** The element's `@eN` ref. */
+  ref: string;
+}
+
+/** An element's own facts, read from the DOM rather than from page text (F09, S59). */
+export interface BrowserTargetInfo {
+  /** The current page URL, for the same-site check. */
+  url: string;
+  /** The current page title. */
+  title: string;
+  /** The element's role (`button`, `link`, `textbox`…). */
+  role: string;
+  /** Its accessible label. */
+  name?: string;
+  /** The absolute URL a link would go to. */
+  href?: string;
+  /** The form a click or Enter would submit. */
+  form?: { method: string; action: string };
+  /** True when the target is inside a cookie or consent banner. */
+  cookieBanner: boolean;
+  /** True when the target or its form is a payment form. */
+  payment: boolean;
+}
+
+/** One step's outcome in the daemon's own short words. */
+export interface BrowserStepResult {
+  /** The kind of step that ran. */
+  kind: BrowserStepKind;
+  /** The ref it used, when it had one. */
+  ref?: string;
+  /** A line such as `Typed 12 characters into textbox "Email"`. */
+  status: string;
+}
+
+/**
+ * What an action reports (F09, S58/S59): the change, never the whole page again. The full snapshot is
+ * present only after a navigation or a diff too large to be useful, and then it replaces the session's
+ * previous observation.
+ */
+export interface BrowserPageChange {
+  /** The page revision after the action. */
+  revision: number;
+  /** Present only when the URL changed. */
+  url?: string;
+  /** Present only when the title changed. */
+  title?: string;
+  /** Any dialog the last step opened. */
+  dialog?: { type: string; text: string };
+  /** The element that has focus, when the snapshot knows it. */
+  focused?: { ref?: string; role: string; name: string };
+  /** One result per step that ran. */
+  steps: readonly BrowserStepResult[];
+  /** New interactive elements, as snapshot lines with fresh refs. */
+  added: readonly string[];
+  /** Elements that went away. */
+  removed: readonly string[];
+  /** Elements whose value or label changed. */
+  changed: readonly string[];
+  /** The full body, only after a navigation or a large diff. */
+  snapshot?: BrowserPageSnapshot;
 }
 
 /** What a navigation reports; the revision moves on every navigation or reload. */
