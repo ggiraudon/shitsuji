@@ -240,7 +240,11 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       integration test reads a fixture title and proves uid 1000 cannot read the profile or reach CDP.)*
 - [ ] **S58** Reading pages
 - [ ] **S59** Committing steps and the trust check
-- [ ] **S60** Browser takeover and profiles
+- [x] **S60** Browser takeover and profiles
+      *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
+      `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
+      integration test sets a cookie in a takeover, sees the batch stop, and finds the cookie after a
+      container restart.)*
 - [ ] **S61** The browser end to end
 - [ ] **S62** Live check and docs
 
@@ -310,6 +314,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 - [ ] Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
 - [ ] Secrets typed in settings never come back from the API (only "configured: yes").
 - [ ] Every API route rejects requests without the owner key.
+- [ ] A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
+      run's transcript read-only.
+- [ ] A routine run waiting on an approval appears in the "needs you" list.
 
 ### [F08 — Sandbox drivers and the workspace](features/F08-workspace-sandbox.md)
 
@@ -409,6 +416,11 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 - [ ] "Every Monday at 9, send me the week's weather for Paris" creates a routine and shows its projected cost.
 - [ ] A watch on a product page notifies once when the price drops below the threshold, not on every check.
 - [ ] A webhook with a bad signature starts nothing.
+- [ ] Three failed runs in a row pause a routine with the reason shown; a run cut off by a restart does not count.
+- [ ] A routine that kept finding nothing pauses once and says so; after you resume it, it is not paused for that again.
+- [ ] "Check every morning until the parcel is delivered" ends itself on the run that finds it delivered.
+- [ ] A catch-up run after a restart does not send the same message to the same person twice.
+- [ ] A run that tries to read a site outside its declared reach asks before doing it.
 
 ### [F17 — Proactivity engine](features/F17-proactivity.md)
 
@@ -477,6 +489,12 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 - [ ] "Use the Bookkeeper for this" starts a task with that profile's model and tools.
 - [ ] The agent proposes a "Travel planner" profile after several travel tasks; it appears only after you approve.
 - [ ] A profile that tries to set a looser approval level is refused.
+- [ ] "Researcher" on a frontier provider and "Inbox sorter" on a self-hosted model run tasks side by side, each
+      on its own model, and the Usage screen shows each member's spend.
+- [ ] Saving a member with a model that lacks a capability its tools need (vision for computer use) is refused
+      with the reason.
+- [ ] A profile that sets its own `trust` model is refused.
+- [ ] A message to no member goes to the lead, which can hand it to a member as a task.
 
 ### [F25 — Mood](features/F25-mood.md)
 

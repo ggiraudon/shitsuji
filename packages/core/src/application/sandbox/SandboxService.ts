@@ -24,6 +24,7 @@ import { asUntrustedTool } from './tools/untrusted.js';
 import { computerActTools } from '../desktop/ComputerActTool.js';
 import { desktopA11yTools } from '../desktop/DesktopA11yTools.js';
 import { takeControlTools } from '../desktop/TakeControlTool.js';
+import { browserTakeoverTools } from '../browser/BrowserTakeoverTool.js';
 
 export interface SandboxServiceDeps {
   driver: SandboxDriver;
@@ -171,6 +172,7 @@ export class SandboxService {
         ? desktopA11yTools(sandbox.desktop, () => this.ownerControl)
         : []),
       ...(sandbox.desktop && this.takeControl ? takeControlTools(this.takeControl) : []),
+      ...(sandbox.browser && this.takeControl ? browserTakeoverTools(this.takeControl) : []),
       ...(sandbox.files && sandbox.desktop && this.deps.vision
         ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl)
         : []),
