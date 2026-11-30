@@ -50,6 +50,49 @@ describe('the browser profile folder (F09, S57)', () => {
     expect(() => profileDirFor(root, '.')).toThrow(/outside the volume/);
     expect(() => profileDirFor(root, 's1', '..')).toThrow(/outside the volume/);
   });
+
+  it('reuses a named profile and its files after a daemon restart (S60)', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-profile-'));
+    const dirs: string[] = [];
+    const launcher: BrowserLauncher = async (dir) => {
+      dirs.push(dir);
+      return {
+        pages: () => [{}],
+        newCDPSession: async () => ({}),
+        close: async () => undefined,
+      } as unknown as BrowserContext;
+    };
+    const options = {
+      profilesRoot: root,
+      downloadsDir: path.join(root, 'downloads'),
+      chromiumPath: '/does/not/exist',
+      display: ':0',
+      timeoutMs: 1_000,
+      log: () => undefined,
+    };
+
+    const first = new BrowserService(options, launcher);
+    expect(first.start()).toBe(true);
+    await first.open('session-a', 'sign-in');
+    const profileDir = path.join(root, 'sign-in');
+    // Stand in for Chromium's cookie DB: a restart must leave the directory and its files alone.
+    fs.writeFileSync(path.join(profileDir, 'Cookies'), 's60=yes');
+    await first.stop();
+
+    // A new daemon process on the same volume: a different session with the same named profile.
+    const restarted = new BrowserService(options, launcher);
+    expect(restarted.start()).toBe(true);
+    await restarted.open('session-b', 'sign-in');
+    expect(dirs).toEqual([profileDir, profileDir]);
+    expect(fs.readFileSync(path.join(profileDir, 'Cookies'), 'utf8')).toBe('s60=yes');
+
+    // The default profile is still the session's own folder, not the named one.
+    await restarted.open('session-c');
+    expect(dirs[2]).toBe(path.join(root, 'session-c'));
+
+    await restarted.stop();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
 });
 
 describe('the browser deadline (F09, S57)', () => {

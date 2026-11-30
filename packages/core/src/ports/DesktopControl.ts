@@ -4,10 +4,18 @@ import type { FullViewerCredentials } from './SandboxDriver.js';
 /** Who may drive the desktop now (S55). `owner` refuses the agent's writes, not its reads. */
 export type DesktopControlMode = 'agent' | 'owner';
 
+/**
+ * What the owner takes over: the whole desktop (S55), or the browser shown on it (S60). Both use
+ * the same owner-mode pause and resume path; only the question and the resumed turn's note differ.
+ */
+export type TakeoverSubject = 'desktop' | 'browser';
+
 /** What the viewer and `/status` may show about the control mode. Never a password. */
 export interface DesktopControlStatus {
   /** Who may drive now: `owner` refuses the agent's writes, but not its reads. */
   mode: DesktopControlMode;
+  /** What was taken over; absent before anyone took control. */
+  subject?: TakeoverSubject;
   /** Who entered owner mode: the agent asked, or the owner pressed Take control. */
   requestedBy?: 'agent' | 'owner';
   /** The agent's stated reason, when it asked. */
@@ -28,6 +36,8 @@ export interface AgentTakeoverRequest {
   turnId: TurnId;
   /** The agent's own words, shown to the owner labelled as unverified. */
   reason: string;
+  /** What it needs: the desktop (default) or the browser on it (S60). */
+  subject?: TakeoverSubject;
 }
 
 /** What the agent is told when it asks: refused, or the question the turn pauses on. */

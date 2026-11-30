@@ -9,6 +9,7 @@ import type {
   DesktopControl,
   DesktopControlMode,
   DesktopControlStatus,
+  TakeoverSubject,
 } from '../../ports/DesktopControl.js';
 import type { EventBus } from '../../ports/EventBus.js';
 import type { JobQueue } from '../../ports/JobQueue.js';
@@ -20,6 +21,8 @@ import { DRAIN_JOB } from '../runtime/MessageIntake.js';
 
 /** The runner stores this prefix as the pause question, so a restart can recognise it. */
 export const AGENT_TAKEOVER_PREFIX = 'The agent asked for control of the desktop.';
+/** The browser request uses the same flow but its own question, so the resumed note names the page. */
+export const AGENT_BROWSER_TAKEOVER_PREFIX = 'The agent asked for control of the browser.';
 /** The runner stores this prefix when the owner pressed Take control; a restart recognises it too. */
 export const OWNER_TAKEOVER_PREFIX = 'The owner took control of the desktop.';
 
@@ -68,12 +71,13 @@ export interface DesktopControlDeps {
 }
 
 /**
- * Take control / Give back (S55). It owns the owner-mode lifetime and the turns paused by it:
- * entering owner mode refuses the agent's writes (through `SandboxService`), viewer take pauses
- * running turns, Give back resumes each paused turn with a system note and, when vision is
- * available, a fresh screenshot. Every resume is a compare-and-set from `waiting`, so a double
- * Give back cannot create two resume turns. A timeout or a restart returns the desktop to the agent
- * and resumes the turn with a note rather than leaving either stuck.
+ * Take control / Give back (S55), for the desktop and for the browser on it (S60). It owns the
+ * owner-mode lifetime and the turns paused by it: entering owner mode refuses the agent's writes
+ * (through `SandboxService`), viewer take pauses running turns, Give back resumes each paused turn
+ * with a system note and, when vision is available, a fresh screenshot. Every resume is a
+ * compare-and-set from `waiting`, so a double Give back cannot create two resume turns. A timeout or
+ * a restart returns the desktop to the agent and resumes the turn with a note rather than leaving
+ * either stuck.
  */
 export class DesktopControlService implements DesktopControl {
   /** Who entered owner mode, why and when; cleared on Give back. */
@@ -84,6 +88,8 @@ export class DesktopControlService implements DesktopControl {
     reason?: string;
     /** When owner mode began. */
     since: Date;
+    /** The desktop, or the browser on it the agent asked for (S60). */
+    subject: TakeoverSubject;
   };
   /** When an owner who never gives back is returned to the agent; absent when the limit is off. */
   private expiresAt?: Date;
@@ -97,6 +103,8 @@ export class DesktopControlService implements DesktopControl {
     {
       /** The session the paused turn belongs to; its resume turn is created there. */
       sessionId: SessionId;
+      /** The desktop or browser whose question paused the turn. */
+      subject: TakeoverSubject;
     }
   >();
   /** Turns that were not waiting yet when Give back ran; the waiting event resumes them. */
@@ -105,6 +113,8 @@ export class DesktopControlService implements DesktopControl {
     {
       /** The session that owns the pending turn. */
       sessionId: SessionId;
+      /** The desktop or browser whose question paused the turn. */
+      subject: TakeoverSubject;
       /** The note the resume turn gets, written when Give back ran. */
       note: string;
       /** The screenshot taken then, when vision was available. */
@@ -126,6 +136,7 @@ export class DesktopControlService implements DesktopControl {
   status(): DesktopControlStatus {
     return {
       mode: this.mode,
+      ...(this.info?.subject && { subject: this.info.subject }),
       ...(this.info?.requestedBy && { requestedBy: this.info.requestedBy }),
       ...(this.info?.reason && { reason: this.info.reason }),
       ...(this.info?.since && { since: this.info.since.toISOString() }),
@@ -171,10 +182,11 @@ export class DesktopControlService implements DesktopControl {
       return {
         ok: false,
         message:
-          'The owner already has control of the desktop. Wait for them to give it back before ' +
-          'asking again.',
+          'The owner already has control of the desktop or browser. Wait for them to give it back ' +
+          'before asking again.',
       };
     }
+    const subject = request.subject ?? 'desktop';
     const since = this.deps.clock.now();
     try {
       this.deps.sandbox.enterOwnerControl({
@@ -188,15 +200,13 @@ export class DesktopControlService implements DesktopControl {
         message: error instanceof Error ? error.message : 'The desktop cannot be taken over.',
       };
     }
-    this.info = { requestedBy: 'agent', reason: request.reason, since };
-    this.paused.set(request.turnId, { sessionId: request.sessionId });
+    this.info = { requestedBy: 'agent', reason: request.reason, since, subject };
+    this.paused.set(request.turnId, { sessionId: request.sessionId, subject });
     this.armExpiry();
     return {
       ok: true,
-      message:
-        'The owner has been asked for control. This turn is paused until they give the desktop ' +
-        'back.',
-      question: this.agentQuestion(request.reason),
+      message: `The owner has been asked for control of the ${subject}. This turn is paused until they give the ${subject} back.`,
+      question: this.agentQuestion(request.reason, subject),
     };
   }
 
@@ -214,8 +224,8 @@ export class DesktopControlService implements DesktopControl {
     if (this.mode === 'owner') return this.status();
     const since = this.deps.clock.now();
     this.deps.sandbox.enterOwnerControl({ requestedBy: 'owner', since });
-    this.info = { requestedBy: 'owner', since };
-    await this.pauseRunning();
+    this.info = { requestedBy: 'owner', since, subject: 'desktop' };
+    await this.pauseRunning('desktop');
     this.armExpiry();
     this.deps.log.info('Owner took control of the desktop');
     return this.status();
@@ -228,8 +238,10 @@ export class DesktopControlService implements DesktopControl {
     this.info = undefined;
     // Leave owner mode first: the viewer listener closes full-control streams immediately.
     this.deps.sandbox.leaveOwnerControl();
-    const noteFor = (hasImage: boolean) =>
-      reason === 'timeout' ? this.timeoutNote(hasImage) : this.ownerNote(hasImage);
+    const noteFor = (subject: TakeoverSubject, hasImage: boolean) =>
+      reason === 'timeout'
+        ? this.timeoutNote(subject, hasImage)
+        : this.ownerNote(subject, hasImage);
     const paused = [...this.paused.entries()];
     this.paused.clear();
     let resumed = 0;
@@ -237,7 +249,7 @@ export class DesktopControlService implements DesktopControl {
       const image = this.deps.vision
         ? await this.deps.sandbox.captureScreenshot(record.sessionId, turnId)
         : undefined;
-      const note = noteFor(Boolean(image));
+      const note = noteFor(record.subject, Boolean(image));
       if (await this.resume({ turnId, sessionId: record.sessionId }, note, image)) resumed += 1;
       else this.pending.set(turnId, { ...record, note, ...(image && { image }) });
     }
@@ -263,11 +275,11 @@ export class DesktopControlService implements DesktopControl {
   }
 
   /** Pauses every turn that is running when the owner presses Take control. */
-  private async pauseRunning(): Promise<void> {
+  private async pauseRunning(subject: TakeoverSubject): Promise<void> {
     const running = await this.deps.repos.turns.listByStatus('running');
     for (const turn of running) {
-      const done = await this.pauseTurn(turn, this.ownerQuestion());
-      if (done) this.paused.set(turn.id, { sessionId: turn.sessionId });
+      const done = await this.pauseTurn(turn, this.ownerQuestion(subject));
+      if (done) this.paused.set(turn.id, { sessionId: turn.sessionId, subject });
     }
   }
 
@@ -385,19 +397,22 @@ export class DesktopControlService implements DesktopControl {
         .filter((message) => message.turnId === turn.id && message.role === 'assistant')
         .map(textOf)
         .join('\n');
+      const browser = question.startsWith(AGENT_BROWSER_TAKEOVER_PREFIX);
       if (
+        !browser &&
         !question.startsWith(AGENT_TAKEOVER_PREFIX) &&
         !question.startsWith(OWNER_TAKEOVER_PREFIX)
       ) {
         continue;
       }
+      const subject: TakeoverSubject = browser ? 'browser' : 'desktop';
       const image = this.deps.vision
         ? await this.deps.sandbox.captureScreenshot(turn.sessionId, turn.id)
         : undefined;
       if (
         await this.resume(
           { turnId: turn.id, sessionId: turn.sessionId },
-          this.restartNote(Boolean(image)),
+          this.restartNote(subject, Boolean(image)),
           image,
         )
       ) {
@@ -426,20 +441,21 @@ export class DesktopControlService implements DesktopControl {
   }
 
   /** The pause question for a request the agent made, quoting its reason as unverified. */
-  private agentQuestion(reason: string): string {
+  private agentQuestion(reason: string, subject: TakeoverSubject): string {
+    const prefix = subject === 'browser' ? AGENT_BROWSER_TAKEOVER_PREFIX : AGENT_TAKEOVER_PREFIX;
     return [
-      AGENT_TAKEOVER_PREFIX,
+      prefix,
       '',
       'The agent asked for this reason (its words, not verified):',
       reason,
       '',
-      this.viewerLine('Open the viewer to take control or give it back'),
+      this.viewerLine(`Open the viewer to take control of the ${subject} or give it back`),
     ].join('\n');
   }
 
   /** The pause question for a turn the owner's Take control interrupted. */
-  private ownerQuestion(): string {
-    return `${OWNER_TAKEOVER_PREFIX} This turn is paused until you give it back.\n\n${this.viewerLine(
+  private ownerQuestion(subject: TakeoverSubject): string {
+    return `${OWNER_TAKEOVER_PREFIX} This turn is paused until you give the ${subject} back.\n\n${this.viewerLine(
       'Viewer',
     )}`;
   }
@@ -451,22 +467,37 @@ export class DesktopControlService implements DesktopControl {
       : 'The desktop viewer is not available on this deployment.';
   }
 
-  /** What the resumed turn is told after the owner gives the desktop back. */
-  private ownerNote(hasImage: boolean): string {
+  /** What the resumed turn is told after the owner gives the desktop or browser back. */
+  private ownerNote(subject: TakeoverSubject, hasImage: boolean): string {
+    if (subject === 'browser') {
+      return hasImage
+        ? 'The owner gave the browser back. The page may have changed while they had control; the attached screenshot shows it now. Take a fresh browser snapshot before continuing.'
+        : 'The owner gave the browser back. The page may have changed while they had control; take a fresh browser snapshot before continuing.';
+    }
     return hasImage
       ? 'The owner gave the desktop back. The screen may have changed while they had control; the attached screenshot shows it now. Use desktop.inspect for an exact tree.'
       : 'The owner gave the desktop back. The screen may have changed while they had control; take a fresh desktop.inspect snapshot before continuing.';
   }
 
-  /** What the resumed turn is told when the owner-mode timeout returned the desktop. */
-  private timeoutNote(hasImage: boolean): string {
+  /** What the resumed turn is told when the owner-mode timeout returned the desktop or browser. */
+  private timeoutNote(subject: TakeoverSubject, hasImage: boolean): string {
+    if (subject === 'browser') {
+      return hasImage
+        ? 'The owner did not give the browser back in time, so the browser returned to the agent. The page may have changed; the attached screenshot shows it now.'
+        : 'The owner did not give the browser back in time, so the browser returned to the agent. The page may have changed; take a fresh browser snapshot before continuing.';
+    }
     return hasImage
       ? 'The owner did not give the desktop back in time, so the desktop returned to the agent. The screen may have changed; the attached screenshot shows it now.'
       : 'The owner did not give the desktop back in time, so the desktop returned to the agent. The screen may have changed; take a fresh desktop.inspect snapshot before continuing.';
   }
 
-  /** What the resumed turn is told when core restarted while the owner held the desktop. */
-  private restartNote(hasImage: boolean): string {
+  /** What the resumed turn is told when core restarted while the owner held the desktop or browser. */
+  private restartNote(subject: TakeoverSubject, hasImage: boolean): string {
+    if (subject === 'browser') {
+      return hasImage
+        ? 'Core restarted while the browser was with the owner. The browser is back with the agent; the attached screenshot shows the current screen.'
+        : 'Core restarted while the browser was with the owner. The browser is back with the agent; take a fresh browser snapshot before continuing.';
+    }
     return hasImage
       ? 'Core restarted while the desktop was with the owner. The desktop is back with the agent; the attached screenshot shows the current screen.'
       : 'Core restarted while the desktop was with the owner. The desktop is back with the agent; take a fresh desktop.inspect snapshot before continuing.';
