@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { MemoryLogger } from '../../../src/adapters/logging/loggers.js';
 import { HandoffStore } from '../../../src/adapters/files/HandoffStore.js';
+import { ConfinedOutboundFileGuard } from '../../../src/adapters/files/ConfinedOutboundFileGuard.js';
 import { TelegramChannelAdapter } from '../../../src/adapters/channels/TelegramChannelAdapter.js';
 import type {
   TelegramIncoming,
@@ -311,9 +312,7 @@ describe('TelegramChannelAdapter: attachments (S33)', () => {
 
 describe('TelegramChannelAdapter: files sent back (S33)', () => {
   it('sends a file the turn attached as a Telegram document', async () => {
-    const { adapter, transport, dir } = await setupFiles();
-    const file = path.join(dir, 'report.pdf');
-    await fs.writeFile(file, 'pdf');
+    const { adapter, transport } = await setupFiles();
 
     const receipt = await adapter.deliver(
       { chatId: '42' },
@@ -323,7 +322,7 @@ describe('TelegramChannelAdapter: files sent back (S33)', () => {
           { kind: 'text', markdown: 'Here is the report.' },
           {
             kind: 'file',
-            fileRef: { name: 'report.pdf', path: file },
+            fileRef: { name: 'report.pdf', bytes: Buffer.from('pdf') },
             caption: 'The report',
           },
         ],
@@ -343,7 +342,39 @@ describe('TelegramChannelAdapter: files sent back (S33)', () => {
     expect(Buffer.from(transport.documents[0]!.bytes).toString()).toBe('pdf');
   });
 
-  it('keeps the text when the file cannot be read', async () => {
+  it('sends the bytes the guard read even after the folder is swapped for a link (#45)', async () => {
+    const { adapter, transport, dir } = await setupFiles();
+    const handoff = path.join(dir, 'handoff');
+    const folder = path.join(handoff, 'outbox');
+    const file = path.join(folder, 'report.txt');
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(file, 'the original report');
+    const outside = path.join(dir, 'outside');
+    await fs.mkdir(outside, { recursive: true });
+    await fs.writeFile(path.join(outside, 'report.txt'), 'the owner key');
+
+    const guard = new ConfinedOutboundFileGuard([path.join(dir, 'workspace'), handoff]);
+    const confined = await guard.confine(file);
+    // The folder the guard checked becomes a link to an outside folder. Reading the path now would
+    // send the secret; delivery must send the bytes the guard already read.
+    await fs.rm(folder, { recursive: true, force: true });
+    await fs.symlink(outside, folder, 'junction');
+
+    await adapter.deliver(
+      { chatId: '42' },
+      {
+        intent: 'final',
+        parts: [{ kind: 'file', fileRef: { name: 'report.txt', bytes: confined.bytes } }],
+      },
+    );
+
+    expect(transport.documents).toHaveLength(1);
+    const sent = Buffer.from(transport.documents[0]!.bytes).toString();
+    expect(sent).toBe('the original report');
+    expect(sent).not.toContain('the owner key');
+  });
+
+  it('keeps the text when the file has no bytes', async () => {
     const { adapter, transport } = await setupFiles();
 
     const receipt = await adapter.deliver(
@@ -352,7 +383,7 @@ describe('TelegramChannelAdapter: files sent back (S33)', () => {
         intent: 'final',
         parts: [
           { kind: 'text', markdown: 'The file is gone.' },
-          { kind: 'file', fileRef: { name: 'missing.pdf', path: '/no/such/file.pdf' } },
+          { kind: 'file', fileRef: { name: 'missing.pdf' } },
         ],
       },
     );

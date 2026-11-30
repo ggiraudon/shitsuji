@@ -81,7 +81,7 @@ describe('StartupRecovery', () => {
 
     await new StartupRecovery(repos, services.clock, services.log).run();
 
-    expect((await repos.budget.heldSince(owner, new Date(0), 'USD')).isZero()).toBe(true);
+    expect((await repos.budget.heldSince(owner, new Date(0), 'USD')).micros).toBe(0);
     expect(services.log.records.some((r) => /budget holds/.test(r.message))).toBe(true);
   });
 

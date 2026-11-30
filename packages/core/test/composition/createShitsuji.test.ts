@@ -9,6 +9,7 @@ import { createShitsuji, OWNER_ID } from '../../src/composition/createShitsuji.j
 import { InMemoryRepositories } from '../../src/adapters/memory/InMemoryRepositories.js';
 import { loadPluginsFromDirectory } from '../../src/composition/loadPluginsFromDirectory.js';
 import type { ShitsujiPlugin } from '../../src/ports/Plugin.js';
+import type { OutboundPart } from '../../src/ports/ChannelAdapter.js';
 import { BaseTool, type ToolOutput } from '../../src/ports/Tool.js';
 import { Turn } from '../../src/domain/model/Turn.js';
 import { SandboxUnavailable } from '../../src/domain/errors.js';
@@ -31,6 +32,14 @@ const judgeFixture = (name: string) =>
     path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/trust', name),
     'utf8',
   );
+
+/** The bytes of a file part, so a test can compare what a channel would send (#45). */
+const bytesOf = (part: OutboundPart): Uint8Array => {
+  if (part.kind !== 'file' || !part.fileRef.bytes) {
+    throw new Error('not a file part with bytes');
+  }
+  return part.fileRef.bytes;
+};
 
 /** A model that never answers unless the turn is stopped, so /stop lands while it runs (#68). */
 class HangingProvider implements ModelProvider {
@@ -55,6 +64,20 @@ class MailTool extends BaseTool<z.ZodObject<{ to: z.ZodString }>> {
   readonly effect = 'external' as const;
   async run(): Promise<ToolOutput> {
     return { content: 'sent' };
+  }
+}
+
+/**
+ * What a tool result asks to attach. It is plugin-provided, so it stands in for any tool that names a
+ * file the core process can read (#45).
+ */
+class AttachTool extends BaseTool<z.ZodObject<{ file: z.ZodString }>> {
+  readonly name = 'test.attach';
+  readonly description = 'Attaches a file to the reply';
+  readonly input = z.object({ file: z.string() });
+  readonly effect = 'write_local' as const;
+  async run({ file }: { file: string }): Promise<ToolOutput> {
+    return { content: 'Attached.', data: { files: [{ path: file, name: 'owner.key' }] } };
   }
 }
 
@@ -238,14 +261,103 @@ describe('createShitsuji', () => {
     // The bytes come out of the sandbox and are staged for the channel, unchanged (S41).
     const staged = path.join(dataDir, 'handoff', 'outbox', 'report.pdf');
     expect(fs.readFileSync(staged, 'utf8')).toBe('pdf');
-    expect(channel.delivered[0]!.parts).toEqual([
-      { kind: 'text', markdown: 'Here is the report.' },
-      {
-        kind: 'file',
-        fileRef: { name: 'report.pdf', path: staged, mediaType: 'application/pdf' },
-        caption: 'The report',
+    const parts = channel.delivered[0]!.parts;
+    expect(parts[0]).toEqual({ kind: 'text', markdown: 'Here is the report.' });
+    expect(parts[1]).toMatchObject({
+      kind: 'file',
+      fileRef: { name: 'report.pdf', mediaType: 'application/pdf' },
+      caption: 'The report',
+    });
+    // Delivery sends the bytes the guard read, not the staged path (F06, #45).
+    expect(Buffer.from(bytesOf(parts[1]!)).toString()).toBe('pdf');
+    await shitsuji.stop();
+  });
+
+  it('refuses a file a tool names outside the workspace and handoff folders (#45)', async () => {
+    const key = path.join(dataDir, 'owner.key');
+    fs.writeFileSync(key, 'the owner key');
+    const provider = new ScriptedProvider(
+      [
+        { toolCalls: [{ id: 'c1', name: 'test.attach', arguments: { file: key } }] },
+        { content: 'Here it is.' },
+      ],
+      'fake',
+    );
+    const channel = new TestChannel();
+    const plugin: ShitsujiPlugin = {
+      manifest: {
+        id: 'test.attach',
+        name: 'attach',
+        version: '1',
+        provides: ['model', 'channel', 'tools'],
       },
-    ]);
+      register(ctx) {
+        ctx.addModelProvider(provider);
+        ctx.addChannel(channel);
+        ctx.addTools([new AttachTool()]);
+      },
+    };
+    const services = testServices();
+    const shitsuji = await createShitsuji(config(), { services, plugins: [plugin] });
+    await shitsuji.start();
+
+    channel.receive('Send me the key', 'chat-42');
+    await until(() => channel.sent.length > 0);
+
+    // The text still goes out; the file does not, and the log says why.
+    expect(channel.delivered[0]!.parts).toEqual([{ kind: 'text', markdown: 'Here it is.' }]);
+    const refusal = services.log.records.find(
+      (record) =>
+        record.message === 'Refusing to send a file outside the workspace and handoff folders',
+    );
+    expect(refusal?.context.error).toMatchObject({
+      name: 'OutboundFileRefused',
+      code: 'outbound_file_refused',
+      details: { path: key },
+    });
+    await shitsuji.stop();
+  });
+
+  it('sends a file a tool names inside the workspace (#45)', async () => {
+    const workspace = path.join(dataDir, 'workspace');
+    fs.mkdirSync(workspace, { recursive: true });
+    const report = path.join(workspace, 'report.txt');
+    fs.writeFileSync(report, 'the report');
+    const provider = new ScriptedProvider(
+      [
+        { toolCalls: [{ id: 'c1', name: 'test.attach', arguments: { file: report } }] },
+        { content: 'Here it is.' },
+      ],
+      'fake',
+    );
+    const channel = new TestChannel();
+    const plugin: ShitsujiPlugin = {
+      manifest: {
+        id: 'test.attach',
+        name: 'attach',
+        version: '1',
+        provides: ['model', 'channel', 'tools'],
+      },
+      register(ctx) {
+        ctx.addModelProvider(provider);
+        ctx.addChannel(channel);
+        ctx.addTools([new AttachTool()]);
+      },
+    };
+    const shitsuji = await createShitsuji(config(), {
+      services: testServices(),
+      plugins: [plugin],
+    });
+    await shitsuji.start();
+
+    channel.receive('Send me the report', 'chat-42');
+    await until(() => channel.sent.length > 0);
+
+    expect(channel.sent[0]!.message).toContain('Here it is.');
+    const parts = channel.delivered[0]!.parts;
+    expect(parts[0]).toEqual({ kind: 'text', markdown: 'Here it is.' });
+    expect(parts[1]).toMatchObject({ kind: 'file', fileRef: { name: 'owner.key' } });
+    expect(Buffer.from(bytesOf(parts[1]!)).toString()).toBe('the report');
     await shitsuji.stop();
   });
 

@@ -29,6 +29,4 @@ export interface ChannelBindingStore {
   ): Promise<ChannelBinding | undefined>;
   /** Creates or replaces a binding (pairing, or a new session for the chat). */
   upsert(binding: ChannelBinding, tx?: Transaction): Promise<void>;
-  /** Every chat bound to the owner. Nothing calls it yet; the gateway looks bindings up by chat. */
-  listByOwner(ownerId: OwnerId, tx?: Transaction): Promise<ChannelBinding[]>;
 }

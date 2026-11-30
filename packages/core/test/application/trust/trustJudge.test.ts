@@ -56,6 +56,17 @@ describe('TrustJudge (S35, F11)', () => {
     expect(prompt).toContain('mail.send');
   });
 
+  it('tells the judge what a quote must be: whole, and not lifted out of a negation (#48)', async () => {
+    const provider = new ScriptedProvider([{ content: fixture('judge-allow.json') }], 'fake');
+    const { judge } = judgeWith(provider);
+
+    await judge.judge(action, authority);
+
+    const prompt = provider.requests[0]!.system ?? '';
+    expect(prompt).toContain('a whole sentence or clause, or at least three words');
+    expect(prompt).toContain("dropping a don't, do not, never, no or stop");
+  });
+
   it('passes ask and deny straight through', async () => {
     const ask = judgeWith(new ScriptedProvider([{ content: fixture('judge-ask.json') }], 'fake'));
     const deny = judgeWith(new ScriptedProvider([{ content: fixture('judge-deny.json') }], 'fake'));

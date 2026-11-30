@@ -242,6 +242,34 @@ describe('ToolPipeline', () => {
     expect(typeof events[1]!.data.ms).toBe('number');
   });
 
+  it('records the owner sentence behind a quote, so the receipt shows the source (#48)', async () => {
+    const send = new FakeTool('mail.send', 'external');
+    const policy: TrustPolicy = {
+      decide: (request) => ({
+        verdict: 'allow',
+        basis: {
+          kind: 'quote',
+          detail: 'email Bob about the invoice',
+          source: 'Please email Bob about the invoice.',
+        },
+        actionHash: request.hash,
+      }),
+    };
+    const { call, repos } = setup([send], { policy });
+
+    expect(await call('mail.send', { n: 1 })).toMatchObject({ kind: 'ok' });
+
+    const events = await repos.turnEvents.listByTurn(asId<TurnId>('turn-1'));
+    expect(events[1]!.data).toMatchObject({
+      outcome: 'ok',
+      allowedBy: {
+        kind: 'quote',
+        detail: 'email Bob about the invoice',
+        source: 'Please email Bob about the invoice.',
+      },
+    });
+  });
+
   it('receipts a refused call, with why it was refused (S29)', async () => {
     const { call, repos } = setup([new FakeTool('mail.send', 'external')]);
     expect(await call('mail.send', { n: 1 })).toMatchObject({ reason: 'denied' });

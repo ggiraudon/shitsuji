@@ -1,16 +1,19 @@
+import { ShitsujiError } from '../../domain/errors.js';
 import type { DesktopControlMode } from '../../ports/DesktopControl.js';
 
 /**
  * The refusal a browser step gets when the owner took the browser between steps (S60). A tool turns
  * it into a normal `isError` result and stops its batch; it is not retried.
  */
-export class BrowserOwnerControlError extends Error {
+export class BrowserOwnerControlError extends ShitsujiError {
+  /** The subclass name, as `Error.name` and `toJSON` report it. */
+  override readonly name = 'BrowserOwnerControlError';
   constructor() {
     super(
+      'browser_owner_control',
       'The owner has control of the browser, so the agent stopped before its next step. ' +
         'Wait for the owner to give it back.',
     );
-    this.name = 'BrowserOwnerControlError';
   }
 }
 

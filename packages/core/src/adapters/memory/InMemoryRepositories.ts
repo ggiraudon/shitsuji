@@ -431,14 +431,6 @@ export class InMemoryRepositories implements Repositories {
       if (at === -1) this.state.bindings.push(copy(binding));
       else this.state.bindings[at] = copy(binding);
     },
-    listByOwner: async (ownerId) =>
-      this.state.bindings
-        .filter((b) => b.ownerId === ownerId)
-        .map(copy)
-        .sort(
-          (a, b) =>
-            a.channel.localeCompare(b.channel) || a.externalChatId.localeCompare(b.externalChatId),
-        ),
   };
 
   readonly approvals: ApprovalRepository = {

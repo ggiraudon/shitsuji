@@ -22,7 +22,7 @@ import { ContextBuilder } from './context/ContextBuilder.js';
 import type { ImageSource } from './context/ContextBuilder.js';
 import type { ModelRouter } from './models/ModelRouter.js';
 import type { BudgetService } from './budget/BudgetService.js';
-import type { SoulSource } from './soul/SoulService.js';
+import type { SoulReader } from './soul/SoulService.js';
 import type { ApprovalService } from './trust/ApprovalService.js';
 import type { StepLimits } from './runtime/limits.js';
 import { MessageIntake, type Submitted, type SubmitOptions } from './runtime/MessageIntake.js';
@@ -55,7 +55,7 @@ export interface AgentOptions {
   /** The bus turns publish to and `Shitsuji`/the API subscribe to. */
   events: EventBus;
   /** The assembled standing instructions, fixed per turn (Q6). */
-  soul?: SoulSource;
+  soul?: SoulReader;
   /** Include the computer-use prompt section (S56) when the active driver has a desktop. */
   computerUse?: boolean;
   /** The check-in limit; absent when the run has no budget (unit tests). */

@@ -705,16 +705,6 @@ export class PostgresRepositories implements Repositories {
         )
         .execute();
     },
-    listByOwner: async (ownerId, tx) =>
-      (
-        await this.ex(tx)
-          .selectFrom('channel_bindings')
-          .selectAll()
-          .where('owner_id', '=', ownerId)
-          .orderBy('channel')
-          .orderBy('external_chat_id')
-          .execute()
-      ).map(toBinding),
   };
 
   readonly approvals: ApprovalRepository = {

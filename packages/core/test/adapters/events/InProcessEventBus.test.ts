@@ -34,7 +34,13 @@ describe('InProcessEventBus', () => {
     const { bus } = setup();
     const handler = vi.fn();
     bus.subscribe('tool.called', handler);
-    bus.publish('tool.result', { sessionId: 's', toolName: 't', toolCallId: 'c', success: true });
+    bus.publish('tool.result', {
+      turnId: 't',
+      sessionId: 's',
+      toolName: 't',
+      toolCallId: 'c',
+      success: true,
+    });
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -45,19 +51,19 @@ describe('InProcessEventBus', () => {
     bus.subscribePattern('tool.*', (_p, e) => void tools.push(e.type));
     bus.subscribePattern('*', (_p, e) => void all.push(e.type));
 
-    bus.publish('tool.called', { sessionId: 's', toolName: 't', toolCallId: 'c' });
-    bus.publish('session.ended', { sessionId: 's' });
+    bus.publish('tool.called', { turnId: 'r', sessionId: 's', toolName: 't', toolCallId: 'c' });
+    bus.publish('message.sent', { sessionId: 's', role: 'assistant' });
 
     expect(tools).toEqual(['tool.called']);
-    expect(all).toEqual(['tool.called', 'session.ended']);
+    expect(all).toEqual(['tool.called', 'message.sent']);
   });
 
   it('stops delivering after unsubscribe', () => {
     const { bus } = setup();
     const handler = vi.fn();
-    const off = bus.subscribe('session.ended', handler);
+    const off = bus.subscribe('message.sent', handler);
     off();
-    bus.publish('session.ended', { sessionId: 's' });
+    bus.publish('message.sent', { sessionId: 's', role: 'assistant' });
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -66,16 +72,16 @@ describe('InProcessEventBus', () => {
     const errors = vi.fn();
     const second = vi.fn();
     bus.subscribe('system.error', errors);
-    bus.subscribe('session.ended', () => {
+    bus.subscribe('message.sent', () => {
       throw new Error('boom');
     });
-    bus.subscribe('session.ended', second);
+    bus.subscribe('message.sent', second);
 
-    expect(() => bus.publish('session.ended', { sessionId: 's' })).not.toThrow();
+    expect(() => bus.publish('message.sent', { sessionId: 's', role: 'assistant' })).not.toThrow();
 
     expect(second).toHaveBeenCalled();
     expect(errors).toHaveBeenCalledWith(
-      { error: { name: 'Error', message: 'boom' }, event: 'session.ended' },
+      { error: { name: 'Error', message: 'boom' }, event: 'message.sent' },
       expect.anything(),
     );
     expect(log.records.map((r) => r.level)).toEqual(['error']);
@@ -85,11 +91,11 @@ describe('InProcessEventBus', () => {
     const { bus } = setup();
     const errors = vi.fn();
     bus.subscribe('system.error', errors);
-    bus.subscribe('session.ended', async () => {
+    bus.subscribe('message.sent', async () => {
       throw new Error('later');
     });
 
-    bus.publish('session.ended', { sessionId: 's' });
+    bus.publish('message.sent', { sessionId: 's', role: 'assistant' });
     await flush();
 
     expect(errors).toHaveBeenCalledWith(
@@ -104,13 +110,13 @@ describe('InProcessEventBus', () => {
       throw new Error('error handler broke');
     });
     bus.subscribe('system.error', errorHandler);
-    bus.subscribe('session.ended', () => {
+    bus.subscribe('message.sent', () => {
       throw new Error('first');
     });
 
-    bus.publish('session.ended', { sessionId: 's' });
+    bus.publish('message.sent', { sessionId: 's', role: 'assistant' });
 
     expect(errorHandler).toHaveBeenCalledTimes(1);
-    expect(log.records.map((r) => r.context.event)).toEqual(['session.ended', 'system.error']);
+    expect(log.records.map((r) => r.context.event)).toEqual(['message.sent', 'system.error']);
   });
 });
