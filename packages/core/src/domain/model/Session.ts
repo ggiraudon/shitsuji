@@ -1,4 +1,5 @@
-import type { SessionId, ThreadId } from './ids.js';
+import type { Message } from './Message.js';
+import type { MessageId, SessionId, ThreadId } from './ids.js';
 
 /**
  * What a session is for. Limits and context differ per kind (F04, F15). Two things depend on it: the
@@ -7,15 +8,6 @@ import type { SessionId, ThreadId } from './ids.js';
  * are for tasks, background checks and scheduled runs.
  */
 export type SessionKind = 'chat' | 'task' | 'helper' | 'schedule' | 'observer';
-
-/** The same kinds as a runtime list, so code can iterate them; keep it in step with {@link SessionKind}. */
-export const SESSION_KINDS: readonly SessionKind[] = [
-  'chat',
-  'task',
-  'helper',
-  'schedule',
-  'observer',
-];
 
 /**
  * One line of work inside a thread: the main chat, a background task, a scheduled run… A session runs
@@ -41,9 +33,25 @@ export class Session {
      */
     public summary?: string,
     /**
-     * How many of the session's oldest messages that summary covers. Kept with the summary so a
-     * compaction never has to count the transcript again.
+     * The newest message the summary covers: the compaction watermark, stored as an id rather than a
+     * count so withdrawing, deleting or inserting a message elsewhere cannot move it (F04, #23). The
+     * covered prefix is resolved against the transcript with {@link coveredCount}.
      */
-    public summaryCount = 0,
+    public summaryMessageId?: MessageId,
   ) {}
+}
+
+/**
+ * How many of the session's oldest messages its summary covers, resolved from the watermark id
+ * against `transcript` (oldest first). No watermark means nothing is covered.
+ *
+ * The fallback when the watermarked message is no longer in the transcript is zero: the summary
+ * stays stored, but the next compaction folds the whole transcript into it again instead of trusting
+ * a position that may point at the wrong message. Messages are append-only in normal use, so this
+ * only happens after an out-of-band deletion.
+ */
+export function coveredCount(transcript: readonly Message[], summaryMessageId?: MessageId): number {
+  if (!summaryMessageId) return 0;
+  const index = transcript.findIndex((message) => message.id === summaryMessageId);
+  return index === -1 ? 0 : index + 1;
 }

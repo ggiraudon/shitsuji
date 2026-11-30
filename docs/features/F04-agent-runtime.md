@@ -40,7 +40,7 @@ stateDiagram-v2
   queued --> running
   queued --> cancelled
   running --> succeeded
-  running --> waiting : asked a question / approval
+  running --> waiting : check-in question / take control
   running --> failed
   running --> cancelled : Stop
   waiting --> succeeded : the owner answers
@@ -54,9 +54,10 @@ stateDiagram-v2
 an illegal one. The repository persists them with compare-and-set ([F02](F02-persistence.md)).
 
 A `waiting` turn's question is stored as Shitsuji's reply, so it is part of the transcript; the owner's
-next message in that session ends the waiting turn (`succeeded`, "answered") and starts a `resume` turn
-([F22](F22-observability-and-cost.md) check-in is the first producer, [F11](F11-trust-and-approvals.md)
-approvals the next).
+next message in that session ends the waiting turn (`succeeded`, "answered") and starts a `resume` turn.
+The producers are the budget check-in ([F22](F22-observability-and-cost.md)) and Take control: the
+owner's Take control, or the agent's `computer.request_takeover` (S55). An **approval is not one**: its
+tool call blocks inside the turn, which stays `running` ([F11](F11-trust-and-approvals.md)).
 
 ### Classes
 
@@ -82,9 +83,8 @@ class TurnRunner {
       const { text, toolCalls } = await this.consume(stream, turn); // streams deltas to the UI
       if (toolCalls.length === 0) return this.finish(turn, text);
       for (const call of toolCalls) {
-        const outcome = await this.tools.execute(call, ctx.toolContext());
-        if (outcome.kind === 'needs_approval' || outcome.kind === 'question') return this.wait(turn, outcome);
-        ctx.addToolResult(call, outcome);
+        // An approval blocks here, inside the running turn, and the call returns allow or deny (F11).
+        ctx.addToolResult(call, await this.tools.execute(call, ctx.toolContext()));
       }
       if (this.stall.detect(ctx)) return this.fail(turn, 'stalled', this.stall.reason());
       if (this.compactor.shouldCompact(ctx)) await this.compactor.compact(ctx);
@@ -96,6 +96,11 @@ class TurnRunner {
 
 Limits are configurable per session kind (`chat: 40 steps`, `task: 200`, `helper: 30`). Spending check-ins
 come from [F22](F22-observability-and-cost.md).
+
+**Tool events.** Each call publishes `tool.started` and the short `tool.called` before it runs, then
+`tool.finished` with `ok`, plus `tool.result` on success or `tool.error` with the failure text. All five carry
+both `turnId` and `sessionId`, so a subscriber can file an entry under its turn without tracking which turn
+is running (#127).
 
 ### Context building
 
@@ -235,8 +240,11 @@ When the transcript approaches the chat model's context window (the token estima
 knows it) or, with no known window, passes the most messages a call sends (the history limit, 40), the
 `Compactor` summarises the messages **older than the open request** into the session's rolling summary.
 On the message limit alone it keeps the newest half visible, cut at the start of an exchange, so it
-doesn't run every turn. `sessions.summary_count` is the watermark: the messages a summary covers stay in
-the database but are no longer sent, so nothing is summarised twice.
+doesn't run every turn. `sessions.summary_message_id` is the watermark: the id of the newest message
+the summary covers, rather than a count, so withdrawing, deleting or inserting a message elsewhere
+cannot move it. The messages up to and including it stay in the database but are no longer sent, so
+nothing is summarised twice. If that message is no longer in the transcript, the watermark covers
+nothing and the next compaction rebuilds the summary from the start.
 
 A turn compacts **at most once**, in one round, so a long desktop turn cannot spend several steps on
 summarising; the watermark moves past one chunk and the next turn continues. The summarize request is

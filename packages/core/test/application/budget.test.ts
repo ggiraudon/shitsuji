@@ -15,7 +15,7 @@ import { defaultMiddlewares } from '../../src/application/tools/middlewares.js';
 import { ToolCatalog } from '../../src/application/tools/ToolCatalog.js';
 import { ToolPipeline } from '../../src/application/tools/ToolPipeline.js';
 import { BudgetExceeded } from '../../src/domain/errors.js';
-import { asId, type OwnerId, type SessionId } from '../../src/domain/model/ids.js';
+import { asId, type OwnerId, type SessionId, type ToolCallId } from '../../src/domain/model/ids.js';
 import { textOf } from '../../src/domain/model/Message.js';
 import { Money } from '../../src/domain/model/Money.js';
 import type {
@@ -151,7 +151,7 @@ describe('BudgetService (F22, S27)', () => {
 
     await budget.release(reservation);
 
-    expect((await budget.spentThisMonth()).isZero()).toBe(true);
+    expect((await budget.spentThisMonth()).micros).toBe(0);
   });
 });
 
@@ -160,6 +160,14 @@ describe('estimateRequestCost (S27)', () => {
     {
       ref: 'p/m',
       maxOutput: 100,
+      price: { inputPerMTok: Money.of(1), outputPerMTok: Money.of(2) },
+    },
+  ]);
+  const reasoningCatalog = new ModelCatalog([
+    {
+      ref: 'p/m',
+      maxOutput: 100,
+      capabilities: new Set(['reasoning']),
       price: { inputPerMTok: Money.of(1), outputPerMTok: Money.of(2) },
     },
   ]);
@@ -174,6 +182,92 @@ describe('estimateRequestCost (S27)', () => {
 
     // 600 characters at 3 per token = 200 input tokens at $1/M, plus 50 output at $2/M.
     expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(300);
+  });
+
+  it('counts every image part at the per-image token allowance', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'user',
+          parts: [
+            { type: 'text', text: 'x'.repeat(30) },
+            { type: 'image', mediaType: 'image/png', data: 'aGVsbG8=' },
+            { type: 'image', mediaType: 'image/png', url: 'https://example.test/two.png' },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // 30 characters at 3 per token = 10 input tokens, plus two images at 1,600 tokens each.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(3210);
+  });
+
+  it('counts images carried by a tool result', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'tool',
+          parts: [
+            {
+              type: 'tool_result',
+              toolCallId: asId<ToolCallId>('c1'),
+              content: 'Screenshot taken.',
+              isError: false,
+              images: [{ mediaType: 'image/png', ref: 'sessions/s/images/shot.png' }],
+            },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // 17 characters at 3 per token = 6 input tokens, plus one image at 1,600 tokens.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(1606);
+  });
+
+  it('counts the arguments of tool calls in earlier assistant messages', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool_call',
+              call: {
+                id: asId<ToolCallId>('c1'),
+                name: 'math.evaluate',
+                arguments: { expression: '1+1' },
+              },
+            },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // Name (13) plus JSON arguments (20) = 33 characters at 3 per token = 11 input tokens.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(11);
+  });
+
+  it('reserves a second output budget when thinking may be billed outside the reply', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      system: 'x'.repeat(300),
+      messages: [],
+      maxOutputTokens: 50,
+    };
+
+    // 100 input tokens, plus 50 output at $2/M: 200 micros. A reasoning model adds another 50.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(200);
+    expect(estimateRequestCost(reasoningCatalog, 'p/m', request)!.micros).toBe(300);
+    // A request that switches reasoning off needs no extra budget.
+    expect(
+      estimateRequestCost(reasoningCatalog, 'p/m', { ...request, reasoning: 'off' })!.micros,
+    ).toBe(200);
   });
 
   it('is unknown without a price or a catalogue entry', () => {
@@ -275,7 +369,7 @@ describe('BudgetedModelProvider (S27)', () => {
     expect(rows[0]).toMatchObject({ background: false, sessionId: 's1' });
     expect(rows[0]!.cost!.micros).toBe(20);
     expect((await budget.spentThisMonth()).micros).toBe(20);
-    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).isZero()).toBe(true);
+    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).micros).toBe(0);
   });
 
   it('releases the hold when the request fails before it finishes', async () => {
@@ -285,8 +379,8 @@ describe('BudgetedModelProvider (S27)', () => {
 
     await expect(collect(provider.stream(requestFor(false)))).rejects.toThrow('connection lost');
 
-    expect((await budget.spentThisMonth()).isZero()).toBe(true);
-    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).isZero()).toBe(true);
+    expect((await budget.spentThisMonth()).micros).toBe(0);
+    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).micros).toBe(0);
     expect(log.records.some((r) => r.level === 'error')).toBe(false); // releasing is routine
   });
 

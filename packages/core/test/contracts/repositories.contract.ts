@@ -3,6 +3,7 @@
  * and against Postgres in integration tests, so both behave the same.
  */
 import { describe, expect, it } from 'vitest';
+import { ConfigError } from '../../src/domain/errors.js';
 import {
   asId,
   newId,
@@ -337,15 +338,17 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       expect(await repos.usage.listSince(owner, at(72))).toHaveLength(1);
     });
 
-    it('stores a compaction summary and how much of the transcript it covers', async () => {
+    it('stores a compaction summary and the id of the last message it covers', async () => {
       const repos = await create();
       const { session } = await seed(repos);
-      expect((await repos.sessions.get(session.id))!.summaryCount).toBe(0);
-      await repos.sessions.setSummary(session.id, 'They discussed the budget.', 12);
+      expect((await repos.sessions.get(session.id))!.summaryMessageId).toBeUndefined();
+      const last = message(session, 'The budget.', 2);
+      await repos.messages.append(last);
+      await repos.sessions.setSummary(session.id, 'They discussed the budget.', last.id);
       const loaded = (await repos.sessions.get(session.id))!;
       expect(loaded.summary).toBe('They discussed the budget.');
-      expect(loaded.summaryCount).toBe(12);
-      await expect(repos.sessions.setSummary(asId('missing'), 'x', 1)).rejects.toThrow();
+      expect(loaded.summaryMessageId).toBe(last.id);
+      await expect(repos.sessions.setSummary(asId('missing'), 'x', last.id)).rejects.toThrow();
     });
 
     it('stores SOUL fragments and numbered revisions', async () => {
@@ -455,7 +458,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
         reserved: true,
       });
       expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(600_000);
-      expect((await repos.budget.spentSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.spentSince(owner, since, 'USD')).micros).toBe(0);
 
       // A second hold of the same size would pass the monthly limit.
       expect(await repos.budget.reserve(input('hold-2', 0.6))).toEqual({
@@ -465,7 +468,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
 
       // Settling frees the hold; the usage row becomes the real spend.
       await repos.budget.settle('hold-1', at(2));
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
       await repos.usage.append({
         ownerId: owner,
         sessionId: session.id,
@@ -479,12 +482,12 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       });
       expect((await repos.budget.spentSince(owner, since, 'USD')).micros).toBe(400_000);
       // Owner-started spend is counted separately too.
-      expect((await repos.budget.spentSince(owner, since, 'USD', false)).isZero()).toBe(true);
+      expect((await repos.budget.spentSince(owner, since, 'USD', false)).micros).toBe(0);
 
       // Exactly the limit is allowed.
       expect((await repos.budget.reserve(input('hold-3', 0.6))).reserved).toBe(true);
       await repos.budget.release('hold-3', at(4));
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
 
       // An owner-started request is never refused, but its hold counts.
       expect(
@@ -495,6 +498,23 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
         reserved: false,
         reason: 'monthly_limit',
       });
+    });
+
+    it('budget: refuses a limit in another currency as a config error', async () => {
+      const repos = await create();
+
+      await expect(
+        repos.budget.reserve({
+          ownerId: owner,
+          id: 'hold-eur',
+          amount: Money.of(0.5, 'EUR'),
+          background: true,
+          enforce: true,
+          since: at(0),
+          limits: { monthly: Money.of(1), background: Money.of(1) },
+          now: at(1),
+        }),
+      ).rejects.toBeInstanceOf(ConfigError);
     });
 
     it('budget: lets only one of two concurrent reservations through', async () => {
@@ -540,7 +560,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       await reserve('b');
 
       expect(await repos.budget.releaseAllHeld(at(2))).toBe(2);
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
     });
 
     it('budget: counts one session since a time, ignoring other sessions and older spend', async () => {
@@ -619,10 +639,6 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       // An open channel can have an unverified binding (the webhook).
       await repos.bindings.upsert({ channel: 'webhook', externalChatId: 'd1', ownerId: owner });
       expect((await repos.bindings.get('webhook', 'd1'))!.verifiedAt).toBeUndefined();
-      expect((await repos.bindings.listByOwner(owner)).map((b) => b.channel)).toEqual([
-        'telegram',
-        'webhook',
-      ]);
     });
 
     it('rejects duplicate ids', async () => {

@@ -149,7 +149,7 @@ from turn_events where turn_id = '<turn>' order by id;
 
 A model call's duration is the gap between its `usage.at` and the previous tool end or usage row. A run of
 `summarize` rows before a `chat` row is compaction on the critical path. Core logs "Compacted the
-transcript" with the new `summaryCount`.
+transcript" with the new `summaryMessageId`.
 
 ## Open questions
 

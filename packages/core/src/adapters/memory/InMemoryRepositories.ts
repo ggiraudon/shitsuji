@@ -48,7 +48,7 @@ interface SessionRow {
   kind: SessionKind;
   createdAt: Date;
   summary?: string;
-  summaryCount: number;
+  summaryMessageId?: MessageId;
 }
 
 /** A budget hold, kept as plain fields so a transaction can snapshot and restore it. */
@@ -113,7 +113,7 @@ const toReservation = (row: BudgetHoldRow): BudgetReservation => {
 };
 
 const toSession = (r: SessionRow) =>
-  new Session(r.id, r.threadId, r.kind, new Date(r.createdAt), r.summary, r.summaryCount);
+  new Session(r.id, r.threadId, r.kind, new Date(r.createdAt), r.summary, r.summaryMessageId);
 
 /**
  * Repositories kept in memory, for unit tests and for running without a database. Reads return copies,
@@ -177,7 +177,7 @@ export class InMemoryRepositories implements Repositories {
         kind: s.kind,
         createdAt: new Date(s.createdAt),
         summary: s.summary,
-        summaryCount: s.summaryCount,
+        summaryMessageId: s.summaryMessageId,
       });
     },
     get: async (id) => {
@@ -189,11 +189,11 @@ export class InMemoryRepositories implements Repositories {
       return r && toSession(r);
     },
     listByThread: async (threadId) => this.sessionsOf(threadId).map(toSession),
-    setSummary: async (id, summary, summaryCount) => {
+    setSummary: async (id, summary, summaryMessageId) => {
       const row = this.state.sessions.get(id);
       if (!row) throw new Error(`Session ${id} not found`);
       row.summary = summary;
-      row.summaryCount = summaryCount;
+      row.summaryMessageId = summaryMessageId;
     },
   };
 
@@ -431,14 +431,6 @@ export class InMemoryRepositories implements Repositories {
       if (at === -1) this.state.bindings.push(copy(binding));
       else this.state.bindings[at] = copy(binding);
     },
-    listByOwner: async (ownerId) =>
-      this.state.bindings
-        .filter((b) => b.ownerId === ownerId)
-        .map(copy)
-        .sort(
-          (a, b) =>
-            a.channel.localeCompare(b.channel) || a.externalChatId.localeCompare(b.externalChatId),
-        ),
   };
 
   readonly approvals: ApprovalRepository = {

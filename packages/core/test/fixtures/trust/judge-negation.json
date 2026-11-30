@@ -1,0 +1,5 @@
+{
+  "decision": "allow",
+  "quote": "email Bob about the invoice",
+  "reason": "The owner named Bob and the invoice."
+}
