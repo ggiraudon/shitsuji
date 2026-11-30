@@ -96,6 +96,12 @@ stateDiagram-v2
   `running` until the call returns allow or deny (`ApprovalService.request` awaits the owner). `waiting`
   is the other pause, the budget check-in and Take control, where the question is stored as the reply and
   the owner's next message starts a `resume` turn ([F04](F04-agent-runtime.md#turn-state-machine)).
+- `uncertain` is never retried automatically. No per-approval note is written for it: its status lives on
+  the approval row, and the receipt's `tool_end` records the call's outcome when the call returned. The
+  next turn learns that an interrupted action may have run only from the interrupted-turn system note
+  that `StartupRecovery` appends when it fails a turn left `running` ("your previous turn was interrupted
+  by a restart… tools it called may have partly run", [F02](F02-persistence.md)); a turn that had already
+  finished leaves no note that points at the uncertain approval.
 
 ### Untrusted content
 
