@@ -387,7 +387,7 @@ export class BrowserService {
         if (slot.dialog && step.kind !== 'dialog') break;
       }
 
-      if (!slot.dialog && request.steps.some((step) => browserStepCommits(step))) {
+      if (!slot.dialog && request.steps.some((step) => browserStepCommits(step) || step.kind === 'click' || step.kind === 'press')) {
         // Resolves at once when the document has settled; otherwise waits for the navigation a
         // click or Enter started, up to the settle budget. It never sleeps on a settled page.
         await page
@@ -978,6 +978,14 @@ export class BrowserService {
    * refs to the interactive nodes and registers the result for paging and `find` (S58).
    */
   private async capture(slot: SessionSlot): Promise<CapturedSnapshot> {
+    // A click that navigates can answer before the new document is ready; reading then fails with
+    // "execution context was destroyed". Wait for the document, but not long: a settled page is a
+    // no-op, and a page still loading past the short timeout is read as it is.
+    await slot
+      .page!.waitForLoadState('networkidle', {
+        timeout: Math.min(5_000, this.options.timeoutMs),
+      })
+      .catch(() => undefined);
     const fresh = await this.readNodes(slot);
     const captured: CapturedSnapshot = {
       url: fresh.url,

@@ -305,7 +305,9 @@ if (!available) {
     name: string,
   ): Promise<string> => {
     const found = await session.find({ name });
-    const line = found.lines.find((entry) => entry.includes(`"${name}"`)) ?? found.lines[0];
+    // Find returns text lines too; only a line with a ref can be acted on.
+    const actionable = found.lines.filter((entry) => /@e\d+/.test(entry));
+    const line = actionable.find((entry) => entry.includes(`"${name}"`)) ?? actionable[0];
     const ref = line?.match(/@(e\d+)/)?.[1];
     if (!ref) throw new Error(`no ref for ${name} in ${found.lines.join(' | ')}`);
     return ref;
