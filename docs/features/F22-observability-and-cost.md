@@ -98,7 +98,8 @@ name, redacted and shortened arguments, effect, target, session, outcome, durati
 refused call is a receipt too, marked `denied` with the reason. The receipt path takes a redactor (identity
 until F12's vault exists), so arguments are masked before they are stored.
 
-`GET /api/activity?since=&limit=` lists the owner's recent `tool_end` receipts, newest first. The TUI's
+`GET /api/activity?since=&limit=` lists the owner's recent `tool_end` receipts, newest first. `since` must
+be an ISO date; `limit` is an integer from 1 to 500 (default 100), and any other query gets 400. The TUI's
 `/activity` shows the latest ten and `/usage` shows calls, tokens and the known cost from the ledger. The
 web UI's Usage screen (F07) will list the same receipts with CSV export. Workspace commands will also keep
 the exit code and the last 16 KB of redacted output (F08).
