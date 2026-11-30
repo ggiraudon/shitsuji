@@ -314,6 +314,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 - [ ] Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
 - [ ] Secrets typed in settings never come back from the API (only "configured: yes").
 - [ ] Every API route rejects requests without the owner key.
+- [ ] A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
+      run's transcript read-only.
+- [ ] A routine run waiting on an approval appears in the "needs you" list.
 
 ### [F08 — Sandbox drivers and the workspace](features/F08-workspace-sandbox.md)
 
@@ -413,6 +416,11 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 - [ ] "Every Monday at 9, send me the week's weather for Paris" creates a routine and shows its projected cost.
 - [ ] A watch on a product page notifies once when the price drops below the threshold, not on every check.
 - [ ] A webhook with a bad signature starts nothing.
+- [ ] Three failed runs in a row pause a routine with the reason shown; a run cut off by a restart does not count.
+- [ ] A routine that kept finding nothing pauses once and says so; after you resume it, it is not paused for that again.
+- [ ] "Check every morning until the parcel is delivered" ends itself on the run that finds it delivered.
+- [ ] A catch-up run after a restart does not send the same message to the same person twice.
+- [ ] A run that tries to read a site outside its declared reach asks before doing it.
 
 ### [F17 — Proactivity engine](features/F17-proactivity.md)
 
