@@ -74,10 +74,15 @@ export interface SessionRepository {
   /** Every session of the thread, oldest first. */
   listByThread(threadId: ThreadId, tx?: Transaction): Promise<Session[]>;
   /**
-   * Replaces the compaction summary and how many of the oldest messages it covers. The transcript
-   * itself is never deleted (F04).
+   * Replaces the compaction summary and the id of the newest message it covers, the watermark. The
+   * transcript itself is never deleted (F04).
    */
-  setSummary(id: SessionId, summary: string, summaryCount: number, tx?: Transaction): Promise<void>;
+  setSummary(
+    id: SessionId,
+    summary: string,
+    summaryMessageId: MessageId,
+    tx?: Transaction,
+  ): Promise<void>;
 }
 
 /**

@@ -48,8 +48,8 @@ export interface SessionsTable {
   kind: 'chat' | 'task' | 'helper' | 'schedule' | 'observer';
   /** The compaction summary of older messages, when there is one. */
   summary: string | null;
-  /** How many of the oldest messages that summary covers. */
-  summary_count: Generated<number>;
+  /** The id of the newest message that summary covers, the compaction watermark (#23). */
+  summary_message_id: string | null;
   /** When it was created. */
   created_at: Timestamp;
 }

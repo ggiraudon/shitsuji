@@ -501,6 +501,12 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] "Use the Bookkeeper for this" starts a task with that profile's model and tools.
 - [ ] The agent proposes a "Travel planner" profile after several travel tasks; it appears only after you approve.
 - [ ] A profile that tries to set a looser approval level is refused.
+- [ ] "Researcher" on a frontier provider and "Inbox sorter" on a self-hosted model run tasks side by side, each
+      on its own model, and the Usage screen shows each member's spend.
+- [ ] Saving a member with a model that lacks a capability its tools need (vision for computer use) is refused
+      with the reason.
+- [ ] A profile that sets its own `trust` model is refused.
+- [ ] A message to no member goes to the lead, which can hand it to a member as a task.
 
 ### [F25 — Mood](features/F25-mood.md)
 

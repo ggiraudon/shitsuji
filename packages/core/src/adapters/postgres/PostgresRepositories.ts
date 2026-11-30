@@ -60,7 +60,7 @@ const toSession = (r: Selectable<SessionsTable>) =>
     r.kind,
     r.created_at,
     optional(r.summary),
-    r.summary_count,
+    optional(r.summary_message_id) as MessageId | undefined,
   );
 
 const toTurn = (r: Selectable<TurnsTable>) =>
@@ -235,7 +235,15 @@ export class PostgresRepositories implements Repositories {
     insert: async (s, tx) => {
       await this.ex(tx)
         .insertInto('sessions')
-        .columns(['id', 'owner_id', 'thread_id', 'kind', 'summary', 'created_at'])
+        .columns([
+          'id',
+          'owner_id',
+          'thread_id',
+          'kind',
+          'summary',
+          'summary_message_id',
+          'created_at',
+        ])
         .expression((eb) =>
           eb
             .selectFrom('threads')
@@ -245,6 +253,7 @@ export class PostgresRepositories implements Repositories {
               'id as thread_id',
               sql<string>`${s.kind}::text`.as('kind'),
               sql<string | null>`${s.summary ?? null}::text`.as('summary'),
+              sql<string | null>`${s.summaryMessageId ?? null}::text`.as('summary_message_id'),
               sql<Date>`${s.createdAt}::timestamptz`.as('created_at'),
             ])
             .where('id', '=', s.threadId),
@@ -281,10 +290,10 @@ export class PostgresRepositories implements Repositories {
           .orderBy('id')
           .execute()
       ).map(toSession),
-    setSummary: async (id, summary, summaryCount, tx) => {
+    setSummary: async (id, summary, summaryMessageId, tx) => {
       const r = await this.ex(tx)
         .updateTable('sessions')
-        .set({ summary, summary_count: summaryCount })
+        .set({ summary, summary_message_id: summaryMessageId })
         .where('id', '=', id)
         .executeTakeFirst();
       if (Number(r.numUpdatedRows) === 0) throw new Error(`Session ${id} not found`);
