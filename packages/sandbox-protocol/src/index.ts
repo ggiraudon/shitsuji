@@ -845,6 +845,288 @@ export const browserScreenshotReplySchema = z
   .strict();
 export type BrowserScreenshotReply = z.infer<typeof browserScreenshotReplySchema>;
 
+// ---- acting on pages (S59) ---------------------------------------------------------------------
+
+/** One `browser.act` call crosses the wire with at most ten steps (F09). */
+export const BROWSER_MAX_STEPS = 10;
+
+/**
+ * The keys a browser step may press, in Playwright's spelling. A narrow list keeps the model from
+ * driving the browser's own chrome with an arbitrary chord; Enter and Space are the ones that commit.
+ */
+export const BROWSER_KEYS = [
+  'Enter',
+  'NumpadEnter',
+  'Tab',
+  'Escape',
+  'Backspace',
+  'Delete',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Space',
+  'Shift+Tab',
+  'Control+A',
+  'Control+C',
+  'Control+V',
+  'Control+X',
+  'Control+Z',
+  'Control+Enter',
+] as const;
+export const browserKeySchema = z.enum(BROWSER_KEYS);
+export type BrowserKey = z.infer<typeof browserKeySchema>;
+
+/** True for a key that can submit a form or activate a control. Tab and arrows are fills. */
+export function browserKeyCommits(key: string): boolean {
+  return key.includes('Enter') || key === 'Space';
+}
+
+/** The kinds a step may have; the same list as F09's `BrowserStep`. */
+export const BROWSER_STEP_KINDS = [
+  'type',
+  'select',
+  'check',
+  'upload',
+  'press',
+  'click',
+  'dialog',
+] as const;
+export const browserStepKindSchema = z.enum(BROWSER_STEP_KINDS);
+export type BrowserStepKind = z.infer<typeof browserStepKindSchema>;
+
+const browserRefSchema = z.string().regex(/^e\d{1,6}$/);
+
+/**
+ * One step of a browser batch, or the single step a dedicated tool builds (S59). Only the fields its
+ * kind uses may be set, so a typo is a validation error rather than a silently ignored argument.
+ */
+export const browserStepSchema = z
+  .object({
+    kind: browserStepKindSchema,
+    /** The element from the snapshot; required for every kind but press and dialog. */
+    ref: browserRefSchema.optional(),
+    /** The text to put in a field (type), a prompt answer (dialog), empty clears a field. */
+    text: z.string().max(10_000).optional(),
+    /** The option's value or visible label for select. */
+    option: z.string().min(1).max(2_000).optional(),
+    /** The key or chord for press. */
+    key: browserKeySchema.optional(),
+    /** A file inside the sandbox's folders, for upload. */
+    path: z.string().min(1).max(4_096).optional(),
+    /** True accepts a dialog, false dismisses it. */
+    accept: z.boolean().optional(),
+    /** The desired checked state for check; true when omitted. */
+    checked: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((step, ctx) => {
+    const require = (field: 'ref' | 'text' | 'option' | 'key' | 'path' | 'accept') => {
+      if (step[field] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [field], message: `is required for ${step.kind}` });
+      }
+    };
+    switch (step.kind) {
+      case 'type':
+        require('ref');
+        require('text');
+        break;
+      case 'select':
+        require('ref');
+        require('option');
+        break;
+      case 'check':
+        require('ref');
+        break;
+      case 'upload':
+        require('ref');
+        require('path');
+        break;
+      case 'press':
+        require('key');
+        break;
+      case 'click':
+        require('ref');
+        break;
+      case 'dialog':
+        require('accept');
+        break;
+    }
+    const allowed: Record<BrowserStepKind, readonly string[]> = {
+      type: ['ref', 'text'],
+      select: ['ref', 'option'],
+      check: ['ref', 'checked'],
+      upload: ['ref', 'path'],
+      press: ['ref', 'key'],
+      click: ['ref'],
+      dialog: ['accept', 'text'],
+    };
+    for (const field of ['ref', 'text', 'option', 'key', 'path', 'accept', 'checked'] as const) {
+      if (step[field] !== undefined && !allowed[step.kind].includes(field)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: `is not used by a ${step.kind} step`,
+        });
+      }
+    }
+  });
+export type BrowserStep = z.infer<typeof browserStepSchema>;
+
+/**
+ * True when this step can commit something outside (F09, S59): a click, a dialog accepted, or a key
+ * that submits or activates. Typing, selecting, checking and uploading only change the page's form.
+ */
+export function browserStepCommits(step: {
+  kind: BrowserStepKind;
+  key?: string;
+  accept?: boolean;
+}): boolean {
+  if (step.kind === 'click') return true;
+  if (step.kind === 'dialog') return step.accept === true;
+  if (step.kind === 'press') return step.key !== undefined && browserKeyCommits(step.key);
+  return false;
+}
+
+export const browserActRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** The snapshot every ref in the steps comes from; not needed for a dialog or a bare key. */
+    snapshot: z
+      .string()
+      .regex(/^s\d{1,6}$/)
+      .optional(),
+    /** One to ten steps; at most one may commit and it must be last (F09). */
+    steps: z.array(browserStepSchema).min(1).max(BROWSER_MAX_STEPS),
+    /** How long to let the page settle after the last step; 300 ms by default. */
+    settleMs: z.number().int().min(0).max(5_000).optional(),
+  })
+  .strict()
+  .superRefine((request, ctx) => {
+    const needsRef = request.steps.some((step) => step.ref !== undefined);
+    if (needsRef && request.snapshot === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['snapshot'],
+        message: 'is required when a step uses a ref',
+      });
+    }
+    const committing = request.steps.filter((step) => browserStepCommits(step));
+    if (committing.length > 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps'],
+        message:
+          'may contain at most one committing step (a click, an accepted dialog or Enter), and it ' +
+          'must be last; split the batch into separate calls',
+      });
+    } else if (committing.length === 1 && !browserStepCommits(request.steps.at(-1)!)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['steps'],
+        message: 'must end with its committing step; move it to the end or split the batch',
+      });
+    }
+  });
+export type BrowserActRequest = z.infer<typeof browserActRequestSchema>;
+
+/** What one step did, in the daemon's own words; page-derived text stays untrusted. */
+export const browserStepResultSchema = z
+  .object({
+    kind: browserStepKindSchema,
+    /** The ref the step used, when it had one. */
+    ref: z.string().optional(),
+    /** One short line, e.g. `Typed 12 characters into textbox "Email"`. */
+    status: z.string().max(1_000),
+  })
+  .strict();
+export type BrowserStepResult = z.infer<typeof browserStepResultSchema>;
+
+export const browserDialogReplySchema = z
+  .object({
+    /** `alert`, `confirm`, `prompt` or `beforeunload`. */
+    type: z.string(),
+    /** What the page said; untrusted data. */
+    text: z.string(),
+  })
+  .strict();
+
+/** The element that has focus after a step, when it has a ref in the current snapshot. */
+export const browserFocusSchema = z
+  .object({
+    ref: z.string().optional(),
+    role: z.string(),
+    name: z.string(),
+  })
+  .strict();
+
+/**
+ * What an action reports (F09, S58/S59): the change, never the whole page again. `snapshot` is
+ * present only after a navigation or when the diff was too large to be useful.
+ */
+export const browserActReplySchema = z
+  .object({
+    /** The page revision after the steps; a navigation moves it. */
+    revision: z.number().int().nonnegative(),
+    /** Present only when the URL changed. */
+    url: z.string().optional(),
+    /** Present only when the title changed. */
+    title: z.string().optional(),
+    dialog: browserDialogReplySchema.optional(),
+    focused: browserFocusSchema.optional(),
+    steps: z.array(browserStepResultSchema).max(BROWSER_MAX_STEPS),
+    /** New interactive elements, as snapshot lines with fresh refs. */
+    added: z.array(browserSnapshotLineSchema).max(200),
+    /** Elements that went away, as snapshot lines (refs or names). */
+    removed: z.array(browserSnapshotLineSchema).max(200),
+    /** Elements whose value or label changed, as snapshot lines with the same refs. */
+    changed: z.array(browserSnapshotLineSchema).max(200),
+    /** The full body, after a navigation or a diff too large for a small report. */
+    snapshot: browserSnapshotReplySchema.optional(),
+  })
+  .strict();
+export type BrowserActReply = z.infer<typeof browserActReplySchema>;
+
+export const browserInspectRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    snapshot: z.string().regex(/^s\d{1,6}$/),
+    ref: browserRefSchema,
+  })
+  .strict();
+export type BrowserInspectRequest = z.infer<typeof browserInspectRequestSchema>;
+
+/**
+ * The element's own facts, read from the DOM in an isolated world (F09, S59) — never by parsing page
+ * text: role, label, a link's target, and the form a click or Enter would submit.
+ */
+export const browserInspectReplySchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    role: z.string(),
+    name: z.string().optional(),
+    /** The absolute URL a link would go to. */
+    href: z.string().optional(),
+    form: z
+      .object({
+        method: z.string(),
+        action: z.string(),
+      })
+      .strict()
+      .optional(),
+    /** True when the target is inside a cookie or consent banner. */
+    cookieBanner: z.boolean(),
+    /** True when the target or its form is a payment form. */
+    payment: z.boolean(),
+  })
+  .strict();
+export type BrowserInspectReply = z.infer<typeof browserInspectReplySchema>;
+
 export const capabilitiesReplySchema = z
   .object({
     version: z.number().int(),
@@ -914,4 +1196,6 @@ export const SANDBOX_ROUTES = {
   browserRead: '/browser/read',
   browserFind: '/browser/find',
   browserBack: '/browser/back',
+  browserAct: '/browser/act',
+  browserInspect: '/browser/inspect',
 } as const;
