@@ -250,7 +250,11 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
       is not in the accessibility tree and its URL cannot carry a 24k page.)*
 - [ ] **S59** Committing steps and the trust check
-- [ ] **S60** Browser takeover and profiles
+- [x] **S60** Browser takeover and profiles
+      *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
+      `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
+      integration test sets a cookie in a takeover, sees the batch stop, and finds the cookie after a
+      container restart.)*
 - [ ] **S61** The browser end to end
 - [ ] **S62** Live check and docs
 
