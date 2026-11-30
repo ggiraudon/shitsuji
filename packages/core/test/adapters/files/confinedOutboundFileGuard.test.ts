@@ -1,0 +1,69 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ConfinedOutboundFileGuard } from '../../../src/adapters/files/ConfinedOutboundFileGuard.js';
+import { OutboundFileRefused } from '../../../src/domain/errors.js';
+
+let dataDir: string;
+let workspace: string;
+let handoff: string;
+beforeEach(() => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-outbound-'));
+  workspace = path.join(dataDir, 'workspace');
+  handoff = path.join(dataDir, 'handoff');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.mkdirSync(handoff, { recursive: true });
+});
+afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+const guard = () => new ConfinedOutboundFileGuard([workspace, handoff]);
+
+/** Writes a file, creating its folders, and returns its path. */
+const write = (file: string, body = 'x'): string => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, body);
+  return file;
+};
+
+describe('ConfinedOutboundFileGuard (#45)', () => {
+  it('lets a file in the workspace or the handoff folder through', async () => {
+    const inWorkspace = write(path.join(workspace, 'notes', 'report.md'));
+    const inHandoff = write(path.join(handoff, 'outbox', 'photo.jpg'));
+
+    expect(await guard().confine(inWorkspace)).toBe(fs.realpathSync(inWorkspace));
+    expect(await guard().confine(inHandoff)).toBe(fs.realpathSync(inHandoff));
+  });
+
+  it('refuses a file next to them, such as the owner key or .env', async () => {
+    const key = write(path.join(dataDir, 'owner.key'));
+
+    await expect(guard().confine(key)).rejects.toThrow(OutboundFileRefused);
+    await expect(guard().confine(key)).rejects.toThrow(
+      /outside the workspace and the handoff folder/,
+    );
+  });
+
+  it('refuses a folder that only starts with a root name, and a path that climbs out', async () => {
+    const sibling = write(`${workspace}-backup/report.md`);
+    const escape = write(path.join(workspace, '..', 'owner.key'));
+
+    await expect(guard().confine(sibling)).rejects.toThrow(OutboundFileRefused);
+    await expect(guard().confine(escape)).rejects.toThrow(OutboundFileRefused);
+  });
+
+  it('refuses a relative path', async () => {
+    await expect(guard().confine('.env')).rejects.toThrow(/not absolute/);
+  });
+
+  it('refuses a link that points out of a root', async () => {
+    const outside = path.join(dataDir, 'secrets');
+    write(path.join(outside, 'key.txt'));
+    // A junction needs no special rights on Windows; on Linux and macOS this is a plain symlink.
+    fs.symlinkSync(outside, path.join(handoff, 'link'), 'junction');
+
+    await expect(guard().confine(path.join(handoff, 'link', 'key.txt'))).rejects.toThrow(
+      OutboundFileRefused,
+    );
+  });
+});
