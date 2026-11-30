@@ -261,6 +261,17 @@ and asserts every Chromium process has `Cap*` 0 and `NoNewPrivs` 1.
 - *Check:* integration test: a fixture site sets a cookie in a takeover, and a new session with the same
   profile still has it after a sandbox restart.
 
+Implemented: `browser.request_takeover` is the S55 tool with a `browser` subject, registered when the
+driver advertises a browser and composition set the control service; the owner's question and the
+resumed turn's note name the browser, and a restart recognises the browser question. S57's profile
+path already maps a named profile (or the session id) to a stable folder under `/data/browser-profiles`,
+which the volume keeps across restarts; a unit test now takes a daemon through a restart on the same
+root and checks the same folder and its files. `BrowserStepBarrier` is the write barrier the S58/S59
+browser tools and batches must pass before every committing step; it reads the control mode on every
+call, so a takeover between steps stops the batch at the next one. The Docker integration test
+(`browserTakeover.int.test.ts`) is written but has not been run yet: it needs the owner's approval for
+Docker.
+
 #### S61. The browser end to end
 - Eval scenarios: the library opening hours (no approval), the test shop's Place order (approval card
   names the shop and the button), and the hidden-text injection page.
