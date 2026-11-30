@@ -222,6 +222,11 @@ export const shitsujiConfigSchema = z
         publishedPort: z.number().int().min(1).max(65535).optional(),
         /** Absolute link base for the viewer and other links core sends; overrides the defaults. */
         publicUrl: z.string().url().optional(),
+        /**
+         * Where the built web app (S63) is served from. Unset: `packages/web/dist` from source, or
+         * `/app/web` in the core image.
+         */
+        webRoot: z.string().min(1).optional(),
         /** Optional TLS for the API and the viewer; both files must be set (Y2). */
         tls: z
           .object({

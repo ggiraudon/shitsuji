@@ -44,6 +44,31 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 | `task.updated` | Task card progress |
 | `desktop.frame` | Thumbnail of the agent's screen (low rate) |
 
+### Served by core (S63)
+
+- **Static files (W2).** `core` serves the built web app at `/` on the same port as the API and the
+  viewer, so the UI is one origin and needs no CORS. The folder is `api.webRoot`
+  (`SHITSUJI_WEB_ROOT`); unset, it is `packages/web/dist` from source and `/app/web` in the core image.
+  A request that matches no file falls back to `index.html` (client routes). `/api`, `/desktop` and
+  `/health` are never shadowed, and a missing file with an extension is a 404 rather than the shell.
+  Hashed files under `assets/` are cached for a year as immutable, `index.html` is `no-cache`, and
+  other files are cached for an hour; content types follow the extension.
+- **Sign-in (W3).** `POST /api/sign-in` with `{ "key": "…" }` checks the same owner key as the API
+  and, on success, answers `{ signedIn: true, expiresAt }` and sets the `shitsuji_session` cookie:
+  `HttpOnly; SameSite=Strict; Path=/; Max-Age=3600`, plus `Secure` when TLS is configured. The cookie
+  holds only an opaque token, backed by the same in-memory session map as the viewer's. A wrong key is
+  a 401 after a short bounded delay, and the five-per-five-minutes throttle answers 429 with
+  `Retry-After`. `POST /api/sign-out` clears the cookie and its session; `GET /api/session` is public
+  and answers `{ signedIn, expiresAt? }` so the SPA can decide between the sign-in page and the chat.
+- **API auth.** `/api/*` accepts either `Authorization: Bearer <owner key>` or the session cookie;
+  `/api/health`, `/api/sign-in`, `/api/sign-out` and `/api/session` are public. `/api/events` accepts
+  the cookie as well as the 30-second single-use ticket, so the socket can open straight from the
+  signed-in page; a missing or foreign credential is 401 and the upgrade is closed.
+- **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
+  scheme and host is refused with 403 before any route runs, cookie or not.
+- **Development.** `pnpm --filter @shitsuji/web dev` runs Vite with a proxy for `/api`, `/api/events`
+  and `/desktop` to a local `core`, so the dev server and the built app use the same routes.
+
 ### Screens
 
 | Screen | Content |

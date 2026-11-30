@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { existsSync } from 'node:fs';
 import { OwnerKeyFile } from '../adapters/auth/OwnerKeyFile.js';
 import { InMemoryJobQueue } from '../adapters/jobs/InMemoryJobQueue.js';
 import { PgBossJobQueue } from '../adapters/jobs/PgBossJobQueue.js';
@@ -128,6 +129,23 @@ function postgresTarget(url: string | undefined): EgressTarget {
 /** Decision Q1: the tools stay in `<dataDir>/workspace` unless the config names another folder. */
 export function workspaceDirOf(config: ShitsujiConfig): string {
   return config.tools.workspaceDir ?? path.join(config.paths.dataDir, 'workspace');
+}
+
+/**
+ * Where the built web app (S63) is served from. `api.webRoot` wins (the Docker image sets it to
+ * `/app/web`); otherwise the source build is `packages/web/dist`, looked for from the repository
+ * root or from `packages/core`. When nothing exists, no page is served instead of a broken shell.
+ */
+export function webRootOf(config: ShitsujiConfig, cwd: string = process.cwd()): string | undefined {
+  if (config.api.webRoot) return config.api.webRoot;
+  for (const candidate of [
+    path.resolve(cwd, 'packages/web/dist'),
+    path.resolve(cwd, '../../packages/web/dist'),
+    '/app/web',
+  ]) {
+    if (existsSync(path.join(candidate, 'index.html'))) return candidate;
+  }
+  return undefined;
 }
 
 /**
@@ -448,6 +466,7 @@ export async function createShitsuji(
   for (const channel of plugins.channels()) channels.add(channel);
   const pairing = new PairingService(services.clock);
   const startsApi = options.api ?? config.api.enabled;
+  const webRoot = webRootOf(config);
 
   return new Shitsuji({
     agent,
@@ -496,6 +515,8 @@ export async function createShitsuji(
               pairing,
               approvals,
               verifyKey,
+              cookieSecure: Boolean(config.api.tls),
+              ...(webRoot && { webRoot }),
               ...(viewerStream && {
                 viewer: {
                   credentials: () => sandbox.viewerCredentials(),

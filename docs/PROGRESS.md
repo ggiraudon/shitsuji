@@ -252,7 +252,17 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 
 The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 
-- [ ] **S63** The web package and sign-in
+- [x] **S63** The web package and sign-in
+      *(core serves the built `packages/web/dist` at `/` from `api.webRoot` / `SHITSUJI_WEB_ROOT`
+      (the image copies it to `/app/web`), with `index.html` for client routes and never over `/api`,
+      `/desktop` or `/health`; hashed assets cache for a year, the shell revalidates. `POST
+      /api/sign-in` exchanges the owner key for the `shitsuji_session` cookie (`HttpOnly`,
+      `SameSite=Strict`, `Path=/`, one hour, `Secure` under TLS) backed by the viewer's session map
+      and throttle, with a short bounded delay on a wrong key; `/api/sign-out` clears it and the
+      public `/api/session` tells the SPA. `/api/*` and `/api/events` accept the cookie as well as
+      the Bearer key or ticket, and a state-changing request with a foreign `Origin` is 403. The web
+      package itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in
+      page is covered by component tests.)*
 - [ ] **S64** Chat
 - [ ] **S65** Approvals and activity
 - [ ] **S66** Files and images
