@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RequestTakeoverTool } from '../../src/application/desktop/TakeControlTool.js';
+import { browserTakeoverTools } from '../../src/application/browser/BrowserTakeoverTool.js';
 import type { TakeControlPort } from '../../src/ports/DesktopControl.js';
 import { effectOf, type ToolContext } from '../../src/ports/Tool.js';
 
@@ -52,6 +53,7 @@ describe('computer.request_takeover (S55)', () => {
       sessionId: 's1',
       turnId: 't1',
       reason: 'A CAPTCHA blocks the form.',
+      subject: 'desktop',
     });
     expect(pause).toHaveBeenCalledWith('The agent asked for control.');
     expect(output.isError).toBeUndefined();
@@ -70,5 +72,24 @@ describe('computer.request_takeover (S55)', () => {
     const output = await tool.run({ reason: 'CAPTCHA' }, ctx);
     expect(output.isError).toBe(true);
     expect(abandonAgentRequest).toHaveBeenCalled();
+  });
+
+  it('asks for the browser on the same pause path and names the subject (S60)', async () => {
+    const { control, requestByAgent, pause, ctx } = setup();
+    const tool = browserTakeoverTools(control)[0]!;
+    expect(tool.name).toBe('browser.request_takeover');
+    expect(tool.target).toBe('desktop');
+    expect(effectOf(tool, { reason: 'sign-in' })).toBe('write_local');
+
+    const output = await tool.run({ reason: 'The shop needs a sign-in.' }, ctx);
+    expect(requestByAgent).toHaveBeenCalledWith({
+      sessionId: 's1',
+      turnId: 't1',
+      reason: 'The shop needs a sign-in.',
+      subject: 'browser',
+    });
+    expect(pause).toHaveBeenCalledWith('The agent asked for control.');
+    expect(output.isError).toBeUndefined();
+    expect(output.data).toMatchObject({ subject: 'browser', mode: 'owner' });
   });
 });
