@@ -124,7 +124,7 @@ export function createApi(deps: ApiDeps): Hono {
   });
 
   // A browser sends Origin on every state-changing request. A foreign one never reaches a route,
-  // whatever the credential: the cookie is not a licence to change state from another site (W3).
+  // whatever the credential: the cookie is not a licence to change state from another site (U3).
   app.use('*', async (c, next) => {
     const method = c.req.method;
     if (
@@ -154,7 +154,7 @@ export function createApi(deps: ApiDeps): Hono {
 
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
 
-  // Public: the SPA needs these before it holds any credential (W3, S63).
+  // Public: the SPA needs these before it holds any credential (U3, S63).
   app.post('/api/sign-in', (c) => auth.signIn(c));
   app.post('/api/sign-out', (c) => auth.signOut(c));
   app.get('/api/session', (c) => auth.session(c));

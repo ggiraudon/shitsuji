@@ -71,7 +71,7 @@ export interface WebAuth {
 }
 
 /**
- * The owner-key exchange for the browser (W3, S63): the key is posted once, verified, and replaced
+ * The owner-key exchange for the browser (U3, S63): the key is posted once, verified, and replaced
  * by an opaque session cookie. Wrong keys are throttled like the viewer's and answered after a short
  * bounded delay; the key itself is never stored in the cookie, a URL or a log.
  */
@@ -174,7 +174,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Serves the built web app at `/` (W2, S63): hashed assets with a long cache, `index.html` for any
+ * Serves the built web app at `/` (U2, S63): hashed assets with a long cache, `index.html` for any
  * client route, and 404 rather than the shell for a missing asset or a reserved path. Registered
  * last, after every API and viewer route.
  */

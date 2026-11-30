@@ -260,9 +260,11 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       `SameSite=Strict`, `Path=/`, one hour, `Secure` under TLS) backed by the viewer's session map
       and throttle, with a short bounded delay on a wrong key; `/api/sign-out` clears it and the
       public `/api/session` tells the SPA. `/api/*` and `/api/events` accept the cookie as well as
-      the Bearer key or ticket, and a state-changing request with a foreign `Origin` is 403. The web
+      the Bearer key or ticket, and a state-changing request with a foreign `Origin` is 403. The app
+      shell has Chat (`/`), Computer (`/computer`) and Usage (`/usage`) tabs, a bottom bar under
+      640 px, and the last two are placeholders until S67; the sign-out sits in the bar. The web
       package itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in
-      page is covered by component tests.)*
+      page and tab routes are covered by component tests.)*
 - [ ] **S64** Chat
 - [ ] **S65** Approvals and activity
 - [ ] **S66** Files and images

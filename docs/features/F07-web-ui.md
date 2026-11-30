@@ -46,14 +46,14 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 
 ### Served by core (S63)
 
-- **Static files (W2).** `core` serves the built web app at `/` on the same port as the API and the
+- **Static files (U2).** `core` serves the built web app at `/` on the same port as the API and the
   viewer, so the UI is one origin and needs no CORS. The folder is `api.webRoot`
   (`SHITSUJI_WEB_ROOT`); unset, it is `packages/web/dist` from source and `/app/web` in the core image.
   A request that matches no file falls back to `index.html` (client routes). `/api`, `/desktop` and
   `/health` are never shadowed, and a missing file with an extension is a 404 rather than the shell.
   Hashed files under `assets/` are cached for a year as immutable, `index.html` is `no-cache`, and
   other files are cached for an hour; content types follow the extension.
-- **Sign-in (W3).** `POST /api/sign-in` with `{ "key": "…" }` checks the same owner key as the API
+- **Sign-in (U3).** `POST /api/sign-in` with `{ "key": "…" }` checks the same owner key as the API
   and, on success, answers `{ signedIn: true, expiresAt }` and sets the `shitsuji_session` cookie:
   `HttpOnly; SameSite=Strict; Path=/; Max-Age=3600`, plus `Secure` when TLS is configured. The cookie
   holds only an opaque token, backed by the same in-memory session map as the viewer's. A wrong key is
@@ -66,6 +66,10 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   signed-in page; a missing or foreign credential is 401 and the upgrade is closed.
 - **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
   scheme and host is refused with 403 before any route runs, cookie or not.
+- **The app shell (S63).** One bar lists **Chat** (`/`), **Computer** (`/computer`) and **Usage**
+  (`/usage`); each is a real address, so Back and bookmarks work, and the sign-out sits in the bar.
+  Under 640 px the bar becomes a fixed bottom tab bar. Computer and Usage are placeholders until S67;
+  `/desktop` stays until the Computer tab works (U6).
 - **Development.** `pnpm --filter @shitsuji/web dev` runs Vite with a proxy for `/api`, `/api/events`
   and `/desktop` to a local `core`, so the dev server and the built app use the same routes.
 
