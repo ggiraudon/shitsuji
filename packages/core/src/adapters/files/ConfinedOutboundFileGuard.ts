@@ -8,7 +8,9 @@ import type { ConfinedOutboundFile, OutboundFileGuard } from '../../ports/Outbou
  * folder (F06, #45). The file is opened and its handle checked (`fstat`: a regular file) before its
  * real path is compared with every root, so a symlink pointing out of a root is refused as well, and
  * the bytes are read from that same open handle. The channel never sees the path again, so a folder
- * or file swapped for a symlink after this call cannot redirect the read.
+ * or file swapped for a symlink after this call cannot redirect the read. The handle must also be the
+ * very file found at the checked real path (same device and inode), so a swap between the open and the
+ * path check cannot make an outside file pass for an inside one.
  */
 export class ConfinedOutboundFileGuard implements OutboundFileGuard {
   constructor(
@@ -32,13 +34,16 @@ export class ConfinedOutboundFileGuard implements OutboundFileGuard {
       throw new OutboundFileRefused(file, `it could not be opened (${code})`);
     }
     try {
-      const stats = await handle.stat();
+      const stats = await handle.stat({ bigint: true });
       if (!stats.isFile()) {
         throw new OutboundFileRefused(file, 'it is not a regular file');
       }
       const real = await realPath(file);
       for (const root of this.roots) {
         if (isInside(real, await realPath(root))) {
+          if (!(await isSameFile(stats, real))) {
+            throw new OutboundFileRefused(file, 'it changed while it was being checked');
+          }
           return { bytes: await handle.readFile() };
         }
       }
@@ -46,6 +51,24 @@ export class ConfinedOutboundFileGuard implements OutboundFileGuard {
     } finally {
       await handle.close();
     }
+  }
+}
+
+/** The identity fields of a file, as `stat({ bigint: true })` reports them. */
+export interface FileIdentity {
+  /** The device the file is on. */
+  dev: bigint;
+  /** The file's inode (its file index on Windows). */
+  ino: bigint;
+}
+
+/** True when the file now at `real` is the one `opened` describes; a missing file is not the same. */
+export async function isSameFile(opened: FileIdentity, real: string): Promise<boolean> {
+  try {
+    const current = await fs.stat(real, { bigint: true });
+    return current.dev === opened.dev && current.ino === opened.ino;
+  } catch {
+    return false;
   }
 }
 

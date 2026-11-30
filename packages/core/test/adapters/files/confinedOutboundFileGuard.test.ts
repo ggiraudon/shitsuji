@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfinedOutboundFileGuard } from '../../../src/adapters/files/ConfinedOutboundFileGuard.js';
+import {
+  ConfinedOutboundFileGuard,
+  isSameFile,
+} from '../../../src/adapters/files/ConfinedOutboundFileGuard.js';
 import { OutboundFileRefused } from '../../../src/domain/errors.js';
 
 let dataDir: string;
@@ -83,5 +86,17 @@ describe('ConfinedOutboundFileGuard (#45)', () => {
     await expect(guard().confine(path.join(handoff, 'link', 'key.txt'))).rejects.toThrow(
       OutboundFileRefused,
     );
+  });
+
+  it('knows when the file at a path is no longer the one that was opened (#45)', async () => {
+    const inside = write(path.join(handoff, 'report.txt'), 'report');
+    const outside = write(path.join(dataDir, 'secrets', 'key.txt'), 'secret');
+    const opened = fs.statSync(outside, { bigint: true });
+
+    expect(await isSameFile(opened, outside)).toBe(true);
+    // The check that catches a swap between the open and the path check: the handle is the outside
+    // file, the checked path is inside, so they are not the same file.
+    expect(await isSameFile(opened, inside)).toBe(false);
+    expect(await isSameFile(opened, path.join(handoff, 'missing.txt'))).toBe(false);
   });
 });
