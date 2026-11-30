@@ -225,6 +225,31 @@ describe('estimateRequestCost (S27)', () => {
     expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(1606);
   });
 
+  it('counts the arguments of tool calls in earlier assistant messages', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool_call',
+              call: {
+                id: asId<ToolCallId>('c1'),
+                name: 'math.evaluate',
+                arguments: { expression: '1+1' },
+              },
+            },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // Name (13) plus JSON arguments (20) = 33 characters at 3 per token = 11 input tokens.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(11);
+  });
+
   it('is unknown without a price or a catalogue entry', () => {
     const request: ModelRequest = { model: 'm', messages: [] };
     expect(estimateRequestCost(catalog, 'p/other', request)).toBeUndefined();

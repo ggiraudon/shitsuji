@@ -14,9 +14,9 @@ const CHARACTERS_PER_TOKEN = 3;
 const IMAGE_TOKENS = 1_600;
 
 /**
- * A conservative maximum for one model request: every character of the prompt and tool schemas at
- * three characters per token, a fixed allowance per image, plus the output the request allows. The
- * usage row replaces it with the real cost once the request completes (F22, S27).
+ * A conservative maximum for one model request: every character of the prompt, tool schemas and
+ * tool-call arguments at three characters per token, a fixed allowance per image, plus the output the
+ * request allows. The usage row replaces it with the real cost once the request completes (F22, S27).
  */
 export function estimateRequestCost(
   catalog: ModelCatalog,
@@ -39,6 +39,8 @@ function promptTokens(request: ModelRequest): number {
       else if (part.type === 'tool_result') {
         chars += part.content.length;
         images += part.images?.length ?? 0;
+      } else if (part.type === 'tool_call') {
+        chars += part.call.name.length + JSON.stringify(part.call.arguments).length;
       } else if (part.type === 'image') images += 1;
     }
   }
