@@ -359,7 +359,7 @@ function displayRole(role: string): string {
 
 function matchesQuery(node: BrowserSnapshotNode, query: SnapshotQuery): boolean {
   const name = node.name ?? '';
-  const role = node.role;
+  const role = displayRole(node.role);
   if (query.name !== undefined) {
     if (
       query.exact ? name.toLowerCase() !== query.name.toLowerCase() : !includes(name, query.name)

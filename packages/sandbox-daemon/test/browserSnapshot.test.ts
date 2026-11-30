@@ -214,6 +214,8 @@ describe('finding in a snapshot (F09, S58)', () => {
 
   it('matches a role, exactly when asked', () => {
     expect(findInSnapshot(captured, { role: 'button' }).lines).toEqual(['- button "Search" @e1']);
+    // Chromium calls leaf text StaticText; the model searches for the role it reads: text.
+    expect(findInSnapshot(captured, { role: 'text' }).lines).toEqual(['- text "Nothing found."']);
     expect(findInSnapshot(captured, { name: 'search', exact: true }).lines).toEqual([
       '- button "Search" @e1',
     ]);
