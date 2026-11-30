@@ -456,7 +456,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
         reserved: true,
       });
       expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(600_000);
-      expect((await repos.budget.spentSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.spentSince(owner, since, 'USD')).micros).toBe(0);
 
       // A second hold of the same size would pass the monthly limit.
       expect(await repos.budget.reserve(input('hold-2', 0.6))).toEqual({
@@ -466,7 +466,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
 
       // Settling frees the hold; the usage row becomes the real spend.
       await repos.budget.settle('hold-1', at(2));
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
       await repos.usage.append({
         ownerId: owner,
         sessionId: session.id,
@@ -480,12 +480,12 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       });
       expect((await repos.budget.spentSince(owner, since, 'USD')).micros).toBe(400_000);
       // Owner-started spend is counted separately too.
-      expect((await repos.budget.spentSince(owner, since, 'USD', false)).isZero()).toBe(true);
+      expect((await repos.budget.spentSince(owner, since, 'USD', false)).micros).toBe(0);
 
       // Exactly the limit is allowed.
       expect((await repos.budget.reserve(input('hold-3', 0.6))).reserved).toBe(true);
       await repos.budget.release('hold-3', at(4));
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
 
       // An owner-started request is never refused, but its hold counts.
       expect(
@@ -558,7 +558,7 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       await reserve('b');
 
       expect(await repos.budget.releaseAllHeld(at(2))).toBe(2);
-      expect((await repos.budget.heldSince(owner, since, 'USD')).isZero()).toBe(true);
+      expect((await repos.budget.heldSince(owner, since, 'USD')).micros).toBe(0);
     });
 
     it('budget: counts one session since a time, ignoring other sessions and older spend', async () => {
