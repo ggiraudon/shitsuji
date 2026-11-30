@@ -901,48 +901,57 @@ describe('desktop Calc end to end (S56)', () => {
       const showsName = (node: DesktopA11yTreeNode): boolean =>
         // GTK may split a full path into its folder and name as it accepts it.
         node.value === wantedName || node.value === 'calc.csv';
+      const nameEntry = (node: DesktopA11yTreeNode): boolean =>
+        node.value === 'Untitled 1' || node.value === 'Untitled 1.csv' || showsName(node);
       let named = nameField;
       for (let attempt = 1; ; attempt++) {
-        await desktop.actOnElement(
-          { snapshot: named.tree.snapshot, ref: named.ref, action: 'set_text', text: wantedName },
-          signal,
-        );
+        try {
+          await desktop.actOnElement(
+            { snapshot: named.tree.snapshot, ref: named.ref, action: 'set_text', text: wantedName },
+            signal,
+          );
+        } catch (error) {
+          // The chooser repopulates while it settles, so a ref from before that is stale, not
+          // wrong; take the entry again and retry (#170).
+          if (attempt >= 3 || !/stale/.test((error as Error).message)) throw error;
+          named = await findOne(saveWindow, { role: 'text' }, nameEntry);
+          continue;
+        }
         try {
           named = await findOne(saveWindow, { role: 'text' }, showsName, 10_000);
           break;
         } catch (error) {
           if (attempt >= 3) throw error;
           // The entry went back to its default (or the snapshot went stale); take it again.
-          named = await findOne(
-            saveWindow,
-            { role: 'text' },
-            (node) =>
-              node.value === 'Untitled 1' || node.value === 'Untitled 1.csv' || showsName(node),
-          );
+          named = await findOne(saveWindow, { role: 'text' }, nameEntry);
         }
       }
 
       // The button belongs to this dialog: an app-wide search can reach the Calc toolbar's Save
-      // first (#170).
-      const saveButton = await findOne(
-        saveWindow,
-        { role: 'push button' },
-        (node) => node.name === 'Save',
-      );
+      // first (#170). The dialog can change between the find and the press, so retry a stale ref.
       // The Save is the one press whose confirmation matters most: it must not be a focus-only
-      // no-op that leaves the chooser open with the right name (#170).
-      const saveResult = await press(saveButton, 'the Save dialog Save');
+      // no-op that leaves the chooser open with the right name.
+      const saveResult = await retryOnStale(async () => {
+        const saveButton = await findOne(
+          saveWindow,
+          { role: 'push button' },
+          (node) => node.name === 'Save',
+        );
+        return press(saveButton, 'the Save dialog Save');
+      });
       expect(saveResult.confirmed, 'the Save dialog Save was not confirmed').not.toBe(false);
 
       // The Keep-format alert: its AT-SPI name is "Question", its WM title "Confirm File
-      // Format". Wait for the button that matters, not either title.
-      const csvButton = await findOne(
-        { app: 'soffice' },
-        { name: 'Use Text CSV' },
-        (node) => node.name === 'Use Text CSV Format',
-        60_000,
-      );
-      await press(csvButton, 'Use Text CSV Format');
+      // Format". Wait for the button that matters, not either title, and retry a stale ref.
+      await retryOnStale(async () => {
+        const csvButton = await findOne(
+          { app: 'soffice' },
+          { name: 'Use Text CSV' },
+          (node) => node.name === 'Use Text CSV Format',
+          60_000,
+        );
+        await press(csvButton, 'Use Text CSV Format');
+      });
 
       // Press OK in the export options dialog, never a node in the Calc frame: an app-wide find
       // is flat, and pressing the wrong window's OK would leave the export open while every
