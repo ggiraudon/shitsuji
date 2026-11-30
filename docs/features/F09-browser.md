@@ -55,7 +55,10 @@ export interface BrowserBackend {
 
 export interface BrowserSession {
   navigate(url: string): Promise<PageState>;
-  snapshot(opts?: { offset?: number }): Promise<PageSnapshot>;     // text + refs
+  snapshot(opts?: { offset?: number; snapshot?: string }): Promise<PageSnapshot>; // budgeted text + refs
+  read(opts?: { offset?: number }): Promise<PageText>;                             // visible text, no refs
+  find(query: { name?: string; role?: string; exact?: boolean }): Promise<FindResult>;
+  back(): Promise<PageState & { wentBack: boolean }>;
   act(action: BrowserAction): Promise<PageState>;                    // click, type, select, check, press, scroll, upload
   inspectTarget(ref: ElementRef): Promise<TargetInfo>;               // label, role, form method + action URL
   screenshot(): Promise<Image>;
@@ -64,25 +67,52 @@ export interface BrowserSession {
 }
 ```
 
+A snapshot is **registered** under an id (`s12`) and its refs are bound to the page revision. A later page
+sends the offset and the id; a ref or offset from another revision is refused as stale ("take a new
+snapshot") rather than clicked or mixed with the new page. `read`, `find` and `back` keep no tree of their
+own: `read` returns text, `find` answers from the registered snapshot, and `back` returns the previous page's
+state.
+
 ### Snapshot format
 
 ```
 URL: https://shop.example/checkout
 Title: Checkout
-- heading "Your order" [level=1]
+snapshot s12 — 24 interactive elements, showing lines 1–120 of 340
 - textbox "Email" @e12 value=""
 - combobox "Country" @e13 value="France"
 - button "Place order" @e19
+- heading "Your order" [level=1]
+- text "Total: €42.00"
+More: browser.snapshot({ offset: 120, snapshot: "s12" })
 ```
 
-Built from Playwright's accessibility tree (`ariaSnapshot`) plus our own ref mapping. Known secrets are
-replaced by `•••` ([F12](F12-secrets-vault.md)). The whole snapshot is **untrusted data**.
+Built from Chromium's accessibility tree over the raw CDP session (`Accessibility.getFullAXTree`), with
+viewport boxes from `DOMSnapshot.captureSnapshot`, plus our own ref mapping to the DOM's backend node ids.
+Known secrets are replaced by `•••` ([F12](F12-secrets-vault.md)). The whole snapshot is **untrusted data**.
+
+**Budget and order.** One snapshot page sends at most **24,000 characters** (about 6k tokens), in this order:
+the elements whose box is **in the viewport**, the remaining **interactive** elements (links, buttons, fields,
+menus, options), then headings and the rest of the text. The rest is paged by `offset`; the result says how
+many lines and interactive elements exist, which are shown and the `nextOffset` to continue from. The model
+never receives the whole page by default; `find` answers a name/role question without a page.
+
+**A read is not a snapshot.** `browser.read` returns the title, URL and the visible text of the main content
+(`innerText`), budgeted and paged the same way, with no refs and no tree. A lookup (the library hours) or a
+plain article is one `browser.read`; the prompt prefers it whenever the task is to read, and reaches for
+`snapshot` only to act or when the text does not answer the question.
+
+**One full snapshot in history.** The snapshot is registered under its id; the tool result marks the browser
+session as an observation target, so the context builder keeps only the newest look per session in full and
+replaces older ones with a one-line stub ("snapshot s12 of Checkout, superseded"). The stored transcript stays
+complete; the model's window holds one body per session. A navigation, a `back` or a new snapshot is a new
+look, so the previous body becomes that stub.
 
 ### Tools
 
 | Tool | Effect |
 |------|--------|
-| `browser.open`, `browser.navigate`, `browser.snapshot`, `browser.screenshot`, `browser.back` | `read` |
+| `browser.open`, `browser.navigate`, `browser.snapshot`, `browser.read`, `browser.screenshot`, `browser.back`, `browser.find` | `read` |
 | `browser.type` (into a field, without submitting) | `write_local` |
 | `browser.click`, `browser.press`, `browser.select`, `browser.check`, `browser.upload`, `browser.dialog` | **classified per call** (below) |
 | `browser.request_takeover` | asks you |
@@ -107,8 +137,13 @@ or `core`. The browser may reach only public addresses.
 
 ### Reliability
 
+- Calls on one browser session are **serialized**: one navigation, read, snapshot, screenshot or back at a
+  time. Two sessions run in parallel; within a session nothing interleaves.
 - Every call has a deadline (e.g. 60 s). A browser that misses it is killed and reopened; the interrupted step
   is never repeated automatically.
+- A ref or a paging offset is valid only for its snapshot id and page revision. A navigation, a reload or a
+  `back` moves the revision, so the next use is refused with "take a new snapshot" rather than applied to
+  another document.
 - A confirmed step replays only if the page, its refs and its form target are unchanged.
 
 ## Acceptance criteria

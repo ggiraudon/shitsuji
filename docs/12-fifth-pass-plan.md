@@ -235,13 +235,18 @@ fixture title, sees a stable frame hash, cannot read the profile folder as uid 1
 and asserts every Chromium process has `Cap*` 0 and `NoNewPrivs` 1.
 
 #### S58. Reading pages
-- `browser.open`, `browser.navigate`, `browser.snapshot` (Playwright's aria snapshot with our `@eN` refs,
-  paged by offset, about 40,000 characters a page), `browser.screenshot`, `browser.back`, and a "find on
-  page" helper. All `read`.
+- `browser.open`, `browser.navigate`, `browser.snapshot` (the accessibility tree over the raw CDP session,
+  with our `@eN` refs, paged by offset, about 24,000 characters a page), `browser.read` (visible main-content
+  text, budgeted and paged, with no tree), `browser.screenshot`, `browser.back`, and a "find on page" helper.
+  All `read`.
+- A snapshot is budgeted and ordered: elements whose box is in the viewport, then the remaining interactive
+  elements, then headings and text. It is registered under an id, so refs stay stable between pages and are
+  refused once the page revision changes. Only the latest look per session stays in full in the model's
+  history (#153).
 - The browser's traffic goes through `egress-proxy`, so it reaches public addresses only (X7). The
   snapshot is untrusted data.
 - *Check:* integration tests on fixture pages: refs are stable within a snapshot, long pages page by
-  offset, a private address is blocked.
+  offset, a lookup is answered by `browser.read` with no tree, and a private address is blocked.
 
 #### S59. Committing steps and the trust check
 - `browser.type` (`write_local`), and `browser.click`, `browser.press`, `browser.select`, `browser.check`,
