@@ -13,8 +13,10 @@ import { startApiServer, type RunningApi } from '../../src/composition/apiServer
 import { asId, type OwnerId } from '../../src/domain/model/ids.js';
 import type { ApiDeps } from '../../src/interfaces/http/createApi.js';
 import { testLabelFlags } from './testResources.js';
+import { describeTreeTail, describeWindows, waitForDesktop } from '../support/desktopWait.js';
 import type {
   DesktopA11yTree,
+  DesktopA11yTreeNode,
   SandboxExec,
   SandboxFiles,
   DesktopCapability,
@@ -87,18 +89,13 @@ const freePort = async (): Promise<string> => {
   return String(port);
 };
 
-const waitFor = async (
+/** Waits for a desktop state; a timeout carries the evidence the caller collects (#170). */
+const waitFor = (
   check: () => Promise<boolean>,
   what: string,
   timeoutMs = 90_000,
-): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`${what} did not become ready`);
-};
+  onTimeout?: () => Promise<string | undefined>,
+): Promise<void> => waitForDesktop({ check, what, timeoutMs, onTimeout });
 
 /** Runs an inspect-then-act step again when the window moved under the first snapshot. */
 const retryOnStale = async <T>(step: () => Promise<T>, attempts = 5): Promise<T> => {
@@ -727,12 +724,31 @@ describe('desktop Calc end to end (S56)', () => {
     'opens Calc, types numbers, saves /workspace/calc.csv and reads it back with workspace.exec',
     async () => {
       const signal = AbortSignal.timeout(240_000);
+      /** The last tree any read returned; a timeout reports its tail (#170). */
+      let lastTree: DesktopA11yTree | undefined;
+
+      /**
+       * What was on the desktop when a wait gave up: the window list and the tail of the last
+       * accessibility output, plus whatever the caller adds (the workspace listing, a read file).
+       * It runs only on failure, so a passing run makes no extra calls and prints nothing.
+       */
+      const evidence = async (...extra: string[]): Promise<string> => {
+        const windows = await desktop
+          .windows(signal)
+          .then(describeWindows)
+          .catch(
+            (error: Error) => `Windows at the timeout: could not list them (${error.message}).`,
+          );
+        return [windows, describeTreeTail(lastTree), ...extra].join('\n\n');
+      };
+
       const findOne = async (
         scope: string | { app: string },
         query: { name?: string; role?: string; exact?: boolean },
-        match: (node: { name?: string; role: string; value?: string }) => boolean,
+        match: (node: DesktopA11yTreeNode) => boolean,
+        timeoutMs = 30_000,
       ) => {
-        let found: { tree: DesktopA11yTree; ref: string } | undefined;
+        let found: { tree: DesktopA11yTree; ref: string; window?: string } | undefined;
         await waitFor(
           async () => {
             try {
@@ -745,24 +761,42 @@ describe('desktop Calc end to end (S56)', () => {
                 },
                 signal,
               );
+              lastTree = tree;
               const node = tree.nodes.find(match);
-              if (node) found = { tree, ref: node.ref };
+              if (node)
+                found = { tree, ref: node.ref, ...(node.window && { window: node.window }) };
               return Boolean(node);
             } catch {
               return false;
             }
           },
           `${query.name ?? query.role ?? 'the element'}`,
-          30_000,
+          timeoutMs,
+          evidence,
         );
         return found!;
       };
 
+      /** Presses a desktop button and fails when the app says nothing was pressed. */
+      const press = async (target: { tree: DesktopA11yTree; ref: string }, what: string) => {
+        const result = await desktop.actOnElement(
+          { snapshot: target.tree.snapshot, ref: target.ref, action: 'press|click' },
+          signal,
+        );
+        expect(result.ran, `${what} reported no press`).toMatch(/press|click/i);
+        return result;
+      };
+
       await desktop.act({ kind: 'launch_app', app: 'libreoffice' }, signal);
-      await waitFor(async () => {
-        const list = await desktop.windows(signal);
-        return list.some((window) => /libreoffice/i.test(window.title));
-      }, 'the LibreOffice window');
+      await waitFor(
+        async () => {
+          const list = await desktop.windows(signal);
+          return list.some((window) => /libreoffice/i.test(window.title));
+        },
+        'the LibreOffice window',
+        90_000,
+        evidence,
+      );
 
       const calc = await findOne(
         'LibreOffice',
@@ -773,10 +807,15 @@ describe('desktop Calc end to end (S56)', () => {
         { snapshot: calc.tree.snapshot, ref: calc.ref, action: 'click' },
         signal,
       );
-      await waitFor(async () => {
-        const list = await desktop.windows(signal);
-        return list.some((window) => /LibreOffice Calc/i.test(window.title));
-      }, 'the Calc window');
+      await waitFor(
+        async () => {
+          const list = await desktop.windows(signal);
+          return list.some((window) => /LibreOffice Calc/i.test(window.title));
+        },
+        'the Calc window',
+        90_000,
+        evidence,
+      );
 
       // The Tip of the Day dialog appears once; close it if it is there.
       try {
@@ -793,11 +832,15 @@ describe('desktop Calc end to end (S56)', () => {
         ['A1', '42'],
         ['B1', '7'],
       ] as const) {
-        const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
-        await desktop.actOnElement(
-          { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
-          signal,
-        );
+        // The frame re-lays out after the Tip dialog closes, so a cell ref can go stale between the
+        // find and the click; take the cell again rather than fail (#170).
+        await retryOnStale(async () => {
+          const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
+          await desktop.actOnElement(
+            { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
+            signal,
+          );
+        });
         await desktop.act({ kind: 'type', text: value }, signal);
         await desktop.act({ kind: 'key', key: 'Return' }, signal);
       }
@@ -805,17 +848,20 @@ describe('desktop Calc end to end (S56)', () => {
       // Accented text cannot go through xdotool; it is pasted, and the clipboard must come back.
       const clipboard = await desktop.readClipboard(signal);
       await desktop.writeClipboard('keep me', signal);
-      const accented = await findOne('Calc', { name: 'C1' }, (node) => node.name === 'C1');
-      await desktop.actOnElement(
-        { snapshot: accented.tree.snapshot, ref: accented.ref, action: 'click' },
-        signal,
-      );
+      await retryOnStale(async () => {
+        const accented = await findOne('Calc', { name: 'C1' }, (node) => node.name === 'C1');
+        await desktop.actOnElement(
+          { snapshot: accented.tree.snapshot, ref: accented.ref, action: 'click' },
+          signal,
+        );
+      });
       await desktop.act({ kind: 'type', text: 'éçü' }, signal);
       await desktop.act({ kind: 'key', key: 'Return' }, signal);
       await waitFor(
         async () => {
           try {
             const tree = await desktop.find({ window: 'Calc', name: 'C1' }, signal);
+            lastTree = tree;
             return tree.nodes.some((node) => node.name === 'C1' && node.value === 'éçü');
           } catch {
             return false;
@@ -823,73 +869,108 @@ describe('desktop Calc end to end (S56)', () => {
         },
         'the accented value in C1',
         30_000,
+        evidence,
       );
       expect(await desktop.readClipboard(signal)).toBe('keep me');
       await desktop.writeClipboard(clipboard, signal);
 
       await desktop.act({ kind: 'key', key: 'ctrl+s' }, signal);
 
-      await waitFor(async () => {
-        const list = await desktop.windows(signal);
-        return list.some((window) => /^Save$|Save As|Confirm File Format/i.test(window.title));
-      }, 'the Save dialog');
+      // Wait for the file chooser's Name entry, not a guessed window title. The entry belongs to
+      // a modal dialog; requiring that keeps a text node in the Calc frame out of the match, and
+      // waiting for the entry itself is the point where the chooser is ready to take a name.
+      const nameField = await findOne(
+        { app: 'soffice' },
+        { role: 'text' },
+        (node) =>
+          (node.value === 'Untitled 1' || node.value === 'Untitled 1.csv') &&
+          Boolean(node.window) &&
+          !/LibreOffice Calc/i.test(node.window ?? ''),
+        90_000,
+      );
+      const saveWindow = nameField.window!;
 
       // The no-window default and the app name must both pick the modal dialog, not the Calc
       // frame or xfwm4's unnamed window (#151).
       const active = await desktop.inspect({}, signal);
+      lastTree = active;
       expect(active.window).toMatch(/Save|Confirm File Format/i);
       const byApp = await desktop.inspect({ window: 'soffice' }, signal);
+      lastTree = byApp;
       expect(byApp.window).not.toMatch(/LibreOffice Calc/i);
       expect(byApp.window).toMatch(/Save|Confirm File Format/i);
 
-      const nameField = await findOne(
-        { app: 'soffice' },
-        { role: 'text' },
-        (node) => node.value === 'Untitled 1' || node.value === 'Untitled 1.csv',
-      );
-      await desktop.actOnElement(
-        {
-          snapshot: nameField.tree.snapshot,
-          ref: nameField.ref,
-          action: 'set_text',
-          text: '/workspace/calc.csv',
-        },
-        signal,
-      );
-      const saveButton = await findOne(
-        { app: 'soffice' },
-        { role: 'push button' },
-        (node) => node.name === 'Save',
-      );
-      const saveResult = await desktop.actOnElement(
-        { snapshot: saveButton.tree.snapshot, ref: saveButton.ref, action: 'press|click' },
-        signal,
-      );
-      expect(saveResult.ran).toBeTruthy();
-      expect(saveResult.confirmed).not.toBe(false);
+      // Save only once the dialog shows the path. A name written before the chooser has settled
+      // can be replaced by its default, and then Save writes "Untitled 1.csv" in the chooser's
+      // folder: every dialog still works, and only the final file wait notices (#170).
+      const wantedName = '/workspace/calc.csv';
+      const showsName = (node: DesktopA11yTreeNode): boolean =>
+        // GTK may split a full path into its folder and name as it accepts it.
+        node.value === wantedName || node.value === 'calc.csv';
+      const nameEntry = (node: DesktopA11yTreeNode): boolean =>
+        node.value === 'Untitled 1' || node.value === 'Untitled 1.csv' || showsName(node);
+      let named = nameField;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await desktop.actOnElement(
+            { snapshot: named.tree.snapshot, ref: named.ref, action: 'set_text', text: wantedName },
+            signal,
+          );
+        } catch (error) {
+          // The chooser repopulates while it settles, so a ref from before that is stale, not
+          // wrong; take the entry again and retry (#170).
+          if (attempt >= 3 || !/stale/.test((error as Error).message)) throw error;
+          named = await findOne(saveWindow, { role: 'text' }, nameEntry);
+          continue;
+        }
+        try {
+          named = await findOne(saveWindow, { role: 'text' }, showsName, 10_000);
+          break;
+        } catch (error) {
+          if (attempt >= 3) throw error;
+          // The entry went back to its default (or the snapshot went stale); take it again.
+          named = await findOne(saveWindow, { role: 'text' }, nameEntry);
+        }
+      }
 
-      const csvButton = await findOne(
-        { app: 'soffice' },
-        { name: 'Use Text CSV' },
-        (node) => node.name === 'Use Text CSV Format',
-      );
-      await desktop.actOnElement(
-        { snapshot: csvButton.tree.snapshot, ref: csvButton.ref, action: 'press|click' },
-        signal,
-      );
+      // The button belongs to this dialog: an app-wide search can reach the Calc toolbar's Save
+      // first (#170). The dialog can change between the find and the press, so retry a stale ref.
+      // The Save is the one press whose confirmation matters most: it must not be a focus-only
+      // no-op that leaves the chooser open with the right name.
+      const saveResult = await retryOnStale(async () => {
+        const saveButton = await findOne(
+          saveWindow,
+          { role: 'push button' },
+          (node) => node.name === 'Save',
+        );
+        return press(saveButton, 'the Save dialog Save');
+      });
+      expect(saveResult.confirmed, 'the Save dialog Save was not confirmed').not.toBe(false);
 
+      // The Keep-format alert: its AT-SPI name is "Question", its WM title "Confirm File
+      // Format". Wait for the button that matters, not either title, and retry a stale ref.
       await retryOnStale(async () => {
-        const exportOk = await findOne(
+        const csvButton = await findOne(
           { app: 'soffice' },
-          { name: 'OK' },
-          (node) => node.name === 'OK',
+          { name: 'Use Text CSV' },
+          (node) => node.name === 'Use Text CSV Format',
+          60_000,
         );
-        await desktop.actOnElement(
-          { snapshot: exportOk.tree.snapshot, ref: exportOk.ref, action: 'press|click' },
-          signal,
-        );
+        await press(csvButton, 'Use Text CSV Format');
       });
 
+      // Press OK in the export options dialog, never a node in the Calc frame: an app-wide find
+      // is flat, and pressing the wrong window's OK would leave the export open while every
+      // call reports success (#170).
+      const isExportOk = (node: DesktopA11yTreeNode): boolean =>
+        node.name === 'OK' && Boolean(node.window) && !/LibreOffice Calc/i.test(node.window ?? '');
+      await retryOnStale(async () => {
+        const exportOk = await findOne({ app: 'soffice' }, { name: 'OK' }, isExportOk, 60_000);
+        await press(exportOk, 'the export options OK');
+      });
+
+      // The file is a local write that starts when OK returns; 30 s is already generous, and it
+      // fails fast with the evidence instead of hiding a broken save behind a longer wait.
       let content = '';
       await waitFor(
         async () => {
@@ -905,7 +986,28 @@ describe('desktop Calc end to end (S56)', () => {
           return content.includes('42') && content.includes('7');
         },
         'the saved calc.csv',
-        90_000,
+        30_000,
+        async () => {
+          let listing = '';
+          try {
+            for await (const event of exec.run({
+              program: 'ls',
+              args: ['-la', '/workspace'],
+              cwd: '/workspace',
+              timeoutMs: 10_000,
+            })) {
+              if (event.type === 'stdout') listing += event.text;
+            }
+          } catch (error) {
+            listing = `(ls failed: ${(error as Error).message})`;
+          }
+          return evidence(
+            content
+              ? `The last calc.csv read was:\n${JSON.stringify(content.slice(0, 500))}`
+              : 'calc.csv could not be read.',
+            `The workspace folder held:\n${listing || '(nothing)'}`,
+          );
+        },
       );
       expect(content).toMatch(/42.*7|7.*42/s);
     },
