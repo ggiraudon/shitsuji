@@ -162,9 +162,11 @@ export interface ShitsujiEvents {
     /** Why it failed, when `ok` is false. */
     error?: string;
   };
-  /** Short form of `tool.started` without the turn id; kept for the TUI's tool list. */
+  /** Short form of `tool.started`, kept for the TUI's tool list. */
   'tool.called': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;
@@ -173,7 +175,9 @@ export interface ShitsujiEvents {
   };
   /** Short form of `tool.finished`, for a successful call. */
   'tool.result': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;
@@ -184,7 +188,9 @@ export interface ShitsujiEvents {
   };
   /** Short form of `tool.finished`, for a failed call. */
   'tool.error': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;

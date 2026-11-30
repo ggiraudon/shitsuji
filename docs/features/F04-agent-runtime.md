@@ -97,6 +97,11 @@ class TurnRunner {
 Limits are configurable per session kind (`chat: 40 steps`, `task: 200`, `helper: 30`). Spending check-ins
 come from [F22](F22-observability-and-cost.md).
 
+**Tool events.** Each call publishes `tool.started` and the short `tool.called` before it runs, then
+`tool.finished` with `ok`, plus `tool.result` on success or `tool.error` with the failure text. All five carry
+both `turnId` and `sessionId`, so a subscriber can file an entry under its turn without tracking which turn
+is running (#127).
+
 ### Context building
 
 Everything the model sees besides the tool schemas comes from `ContextInjectable`s, the original Shitsuji
