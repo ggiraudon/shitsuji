@@ -380,12 +380,15 @@ export function toActivityReceipt(event: TurnEvent): ActivityReceiptDto {
   const data = event.data;
   const text = (key: string): string | undefined =>
     typeof data[key] === 'string' ? (data[key] as string) : undefined;
-  const rawBasis = data.allowedBy as { kind?: unknown; detail?: unknown } | undefined;
+  const rawBasis = data.allowedBy as
+    { kind?: unknown; detail?: unknown; source?: unknown } | undefined;
   const allowedBy =
     rawBasis && typeof rawBasis.kind === 'string'
       ? {
           kind: rawBasis.kind,
           ...(typeof rawBasis.detail === 'string' && { detail: rawBasis.detail }),
+          // The owner sentence behind a quote (#48); additive until @shitsuji/shared declares it.
+          ...(typeof rawBasis.source === 'string' && { source: rawBasis.source }),
         }
       : undefined;
   const sessionId = text('sessionId');

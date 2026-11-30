@@ -21,22 +21,6 @@ export interface ShitsujiEvents {
     /** The agent whose runtime created it, as `AgentOptions.name`. */
     agentId: string;
   };
-  /** Reserved: a session setting changed. No publisher yet. */
-  'session.updated': {
-    /** The session that changed. */
-    sessionId: string;
-    /** What happened, e.g. `summary`. */
-    action: string;
-    /** The setting's name, when the action changes one value. */
-    key?: string;
-    /** The new value, for display; never a secret. */
-    value?: string;
-  };
-  /** Reserved: a session ended. No publisher yet. */
-  'session.ended': {
-    /** The session that ended. */
-    sessionId: string;
-  };
   /** An owner message was stored; published before any turn runs. */
   'message.received': {
     /** The session the message was stored in. */
@@ -162,9 +146,11 @@ export interface ShitsujiEvents {
     /** Why it failed, when `ok` is false. */
     error?: string;
   };
-  /** Short form of `tool.started` without the turn id; kept for the TUI's tool list. */
+  /** Short form of `tool.started`, kept for the TUI's tool list. */
   'tool.called': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;
@@ -173,7 +159,9 @@ export interface ShitsujiEvents {
   };
   /** Short form of `tool.finished`, for a successful call. */
   'tool.result': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;
@@ -184,7 +172,9 @@ export interface ShitsujiEvents {
   };
   /** Short form of `tool.finished`, for a failed call. */
   'tool.error': {
-    /** The session the call belongs to. */
+    /** The turn that made the call. */
+    turnId: string;
+    /** The session the turn belongs to. */
     sessionId: string;
     /** The tool's dotted name. */
     toolName: string;

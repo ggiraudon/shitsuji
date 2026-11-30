@@ -27,8 +27,11 @@ export class Thread {
   }
 
   /**
-   * Ends the thread. Archiving twice is an error (`InvalidTransition`), not a no-op, so a caller
-   * that archives by mistake does not silently hide it.
+   * Ends the thread when the owner resets the conversation: F04's `ThreadService` archives it and
+   * starts a new one. Nothing calls it yet, so today the stored status is only read.
+   *
+   * Archiving twice is an error (`InvalidTransition`), not a no-op, so a caller that archives by
+   * mistake does not silently hide it.
    */
   archive(): void {
     if (this._status === 'archived') throw new InvalidTransition('Thread', 'archived', 'archived');
