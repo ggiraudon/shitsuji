@@ -119,8 +119,8 @@ export type OutboundPart =
 
 /**
  * Why a message is sent: `final` answers the turn, `question` asks the owner something (a card or a
- * check-in), `update` is meant to replace an earlier message while work runs, and `nudge` to open a
- * conversation proactively. The runtime sends only `final` and `question` today.
+ * check-in), `update` replaces an earlier message while work runs (F04's `ReplyComposer`), and `nudge`
+ * opens a conversation proactively (F17). The runtime sends only `final` and `question` today.
  */
 export type OutboundIntent = 'update' | 'final' | 'question' | 'nudge';
 
