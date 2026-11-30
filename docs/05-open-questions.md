@@ -100,6 +100,7 @@ The owner asked to get a web UI going so Shitsuji can be used for real; these ar
 | W2 | **Served by `core`** as static files at `/` with an `index.html` fallback, on the API's port: one origin, no CORS |
 | W3 | **Owner key once**, exchanged for an HttpOnly, SameSite=Strict session cookie like the viewer's; `/api/*` and the events socket accept it besides the Bearer key; state-changing requests also need a matching `Origin` |
 | W4 | **One chat**: the owner's main thread, shared with Telegram; no chat list yet |
+| W6 | **The desktop is a Computer tab of the app**, the viewer's noVNC client and relay inside React, dockable beside the chat on wide screens; `/desktop` redirects to it once it works (owner's request, 2026-11-30) |
 | W5 | **Installable web app**: a manifest and icons, no API caching in a service worker, no push service. A native desktop shell (Tauri preferred over Electron) is later |
 
 Still open: D2 for the web UI, D3–D5, M2, M4, P3–P5.
