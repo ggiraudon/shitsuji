@@ -98,8 +98,6 @@ classDiagram
     +details
   }
   class ProviderError
-  class ToolInputError
-  class PolicyDenied
   class SandboxUnavailable
 
   createShitsuji ..> Shitsuji
@@ -116,8 +114,6 @@ classDiagram
   Logger <|.. PrettyLogger
   Clock <|.. SystemClock
   ShitsujiError <|-- ProviderError
-  ShitsujiError <|-- ToolInputError
-  ShitsujiError <|-- PolicyDenied
   ShitsujiError <|-- SandboxUnavailable
 ```
 
