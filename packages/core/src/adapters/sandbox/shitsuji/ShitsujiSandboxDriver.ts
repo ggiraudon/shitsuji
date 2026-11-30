@@ -15,6 +15,7 @@ import type {
 } from '../../../ports/SandboxDriver.js';
 import {
   SandboxClient,
+  ShitsujiBrowser,
   ShitsujiDesktop,
   ShitsujiEgress,
   ShitsujiExec,
@@ -60,6 +61,7 @@ export class ShitsujiSandboxDriver implements SandboxDriver {
       files: { roots: reply.files.roots.map((root) => `/${root}`) },
       exec: { maxTimeoutMs: reply.exec.maxTimeoutMs },
       ...(reply.desktop && { desktop: reply.desktop }),
+      ...(reply.browser && { browser: reply.browser }),
       egress: { lanBlocked: true, credentialSwap: false },
     };
   }
@@ -71,6 +73,7 @@ export class ShitsujiSandboxDriver implements SandboxDriver {
       files: new ShitsujiFiles(this.client),
       exec: new ShitsujiExec(this.client, capabilities.exec!.maxTimeoutMs),
       ...(desktop && { desktop: new ShitsujiDesktop(this.client, desktop.accessibility) }),
+      ...(capabilities.browser && { browser: new ShitsujiBrowser(this.client) }),
       egress: new ShitsujiEgress(this.client),
       close: async () => undefined,
     };

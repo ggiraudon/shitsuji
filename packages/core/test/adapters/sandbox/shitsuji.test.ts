@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { capabilitiesReplySchema } from '@shitsuji/sandbox-protocol';
+import { capabilitiesReplySchema, SANDBOX_ROUTES } from '@shitsuji/sandbox-protocol';
 import { MemoryLogger } from '../../../src/adapters/logging/loggers.js';
 import {
   SandboxClient,
   SandboxRequestError,
+  ShitsujiBrowser,
   ShitsujiDesktop,
   ShitsujiEgress,
   ShitsujiExec,
@@ -12,6 +13,7 @@ import {
 } from '../../../src/adapters/sandbox/shitsuji/ShitsujiSandbox.js';
 import { ShitsujiSandboxDriver } from '../../../src/adapters/sandbox/shitsuji/ShitsujiSandboxDriver.js';
 import { SandboxUnavailable } from '../../../src/domain/errors.js';
+import { asId, type SessionId } from '../../../src/domain/model/ids.js';
 import type { ExecEvent, ExecRequest } from '../../../src/ports/SandboxDriver.js';
 
 /** Records the daemon calls a driver piece makes and answers them from a table. */
@@ -401,5 +403,63 @@ describe('shitsuji desktop (S53)', () => {
       '/desktop/a11y/status',
     ]);
     expect(calls[2]!.body).toEqual({ snapshot: 's3', ref: 'e2', action: 'click' });
+  });
+});
+
+describe('shitsuji browser (F09, S57)', () => {
+  it('opens a session, navigates, captures and closes through the daemon routes', async () => {
+    const shot = Buffer.from('png bytes');
+    const { client, calls } = fakeClient({
+      [SANDBOX_ROUTES.browserOpen]: () => ({
+        url: 'about:blank',
+        title: '',
+        revision: 0,
+        persistent: true,
+      }),
+      [SANDBOX_ROUTES.browserNavigate]: (body) => ({
+        url: (body as { url: string }).url,
+        title: 'Browser fixture',
+        revision: 1,
+      }),
+      [SANDBOX_ROUTES.browserScreenshot]: () => ({
+        encoding: 'base64',
+        mediaType: 'image/png',
+        content: shot.toString('base64'),
+        width: 1280,
+        height: 720,
+        originalWidth: 1920,
+        originalHeight: 1080,
+        scale: 2 / 3,
+        frameHash: 'a'.repeat(64),
+      }),
+      [SANDBOX_ROUTES.browserClose]: () => ({ closed: true }),
+    });
+    const browser = new ShitsujiBrowser(client);
+    const session = await browser.open(asId<SessionId>('s1'), { profile: 'work' });
+
+    expect(await session.navigate('data:text/html,<title>Browser fixture</title>')).toEqual({
+      url: 'data:text/html,<title>Browser fixture</title>',
+      title: 'Browser fixture',
+      revision: 1,
+    });
+    const image = await session.screenshot();
+    expect(image.data).toEqual(new Uint8Array(shot));
+    expect(image).toMatchObject({ mediaType: 'image/png', width: 1280, scale: 2 / 3 });
+    expect(image.frameHash).toHaveLength(64);
+    await session.close();
+
+    expect(calls.map((entry) => entry.route)).toEqual([
+      SANDBOX_ROUTES.browserOpen,
+      SANDBOX_ROUTES.browserNavigate,
+      SANDBOX_ROUTES.browserScreenshot,
+      SANDBOX_ROUTES.browserClose,
+    ]);
+    expect(calls[0]!.body).toEqual({ sessionId: 's1', profile: 'work' });
+    expect(calls[1]!.body).toEqual({
+      sessionId: 's1',
+      url: 'data:text/html,<title>Browser fixture</title>',
+    });
+    expect(calls[2]!.body).toEqual({ sessionId: 's1' });
+    expect(calls[3]!.body).toEqual({ sessionId: 's1' });
   });
 });
