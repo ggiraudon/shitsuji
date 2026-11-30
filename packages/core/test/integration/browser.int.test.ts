@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryLogger } from '../../src/adapters/logging/loggers.js';
 import { ShitsujiSandboxDriver } from '../../src/adapters/sandbox/shitsuji/ShitsujiSandboxDriver.js';
+import { browserTools } from '../../src/application/browser/BrowserTools.js';
 import { asId, type OwnerId, type SessionId } from '../../src/domain/model/ids.js';
 import type { Sandbox } from '../../src/ports/SandboxDriver.js';
+import type { ToolContext } from '../../src/ports/Tool.js';
 
 /**
  * The browser against the real desktop image (F09, S57): Playwright launches Chromium on the
@@ -252,6 +254,83 @@ if (!available) {
         for (const value of caps) expect(Number.parseInt(value, 16)).toBe(0);
         expect(found.output).toMatch(/^NoNewPrivs:\s*1$/m);
         await opened.close();
+      },
+    );
+
+    it(
+      'reads a fixture page: title, snapshot budget, paging and text without a tree',
+      { timeout: 120_000 },
+      async () => {
+        const session = await sandbox.browser!.open(asId<SessionId>('s58-read'));
+        // A generated fixture keeps the data: URL short while the page is far past the snapshot
+        // budget, so paging is exercised on the real accessibility tree.
+        const fixture =
+          '<title>Reading fixture</title><main id="m"><h1>Library</h1>' +
+          '<a href="#search">Search the catalogue</a></main><script>' +
+          "const m = document.getElementById('m');" +
+          'for (let i = 0; i < 2500; i++) {' +
+          "  const p = document.createElement('p');" +
+          "  p.textContent = 'Paragraph ' + i + ': the library opens at nine.';" +
+          '  m.append(p);' +
+          '}' +
+          '</script>';
+        const page = await session.navigate(`data:text/html,${fixture}`);
+        expect(page.title).toBe('Reading fixture');
+
+        const first = await session.snapshot();
+        expect(first.title).toBe('Reading fixture');
+        expect(first.snapshot).toMatch(/^s\d+$/);
+        expect(first.lines.join('\n')).toContain('@e');
+        expect(first.total).toBeGreaterThan(first.lines.length);
+        expect(first.truncated).toBe(true);
+        expect(first.nextOffset).toBeDefined();
+        // The page body is at or under the 24,000-character budget.
+        expect(first.lines.join('\n').length).toBeLessThanOrEqual(24_000);
+
+        const second = await session.snapshot({
+          offset: first.nextOffset,
+          snapshot: first.snapshot,
+        });
+        expect(second.snapshot).toBe(first.snapshot);
+        expect(second.offset).toBe(first.nextOffset);
+        expect(second.lines.length).toBeGreaterThan(0);
+        expect(second.lines[0]).not.toBe(first.lines[0]);
+
+        // Refs are stable inside one snapshot: find resolves the link to the same ref.
+        const found = await session.find({ name: 'Search the catalogue' });
+        expect(found.snapshot).toBe(first.snapshot);
+        const ref = /@(e\d+)/.exec(found.lines[0] ?? '')?.[1];
+        expect(ref).toBeDefined();
+        expect(first.lines.join('\n')).toContain(`@${ref}`);
+
+        // A lookup needs no tree: read returns the text with no refs, paged by character offset.
+        const read = await session.read();
+        expect(read.title).toBe('Reading fixture');
+        expect(read.text).toContain('the library opens at nine');
+        expect(read.text).not.toMatch(/@e\d+/);
+        expect(read.truncated).toBe(true);
+        expect(read.nextOffset).toBeDefined();
+        const nextText = await session.read({ offset: read.nextOffset });
+        expect(nextText.offset).toBe(read.nextOffset);
+        expect(nextText.text.length).toBeGreaterThan(0);
+
+        // One body per session: two looks share the observation target the context stubs (#153).
+        const tools = browserTools(sandbox.browser!, sandbox.files);
+        const snapshotTool = tools.find((tool) => tool.name === 'browser.snapshot')!;
+        const toolCtx = {
+          turnId: 'turn-s58',
+          sessionId: 's58-read',
+          signal: new AbortController().signal,
+          log: new MemoryLogger(),
+          events: { publish() {}, subscribe() {}, subscribePattern() {} },
+          writeFenced: async <T>(fn: () => Promise<T>) => fn(),
+        } as unknown as ToolContext;
+        const one = await snapshotTool.run({}, toolCtx);
+        const two = await snapshotTool.run({}, toolCtx);
+        expect(one.observation?.target).toBe(two.observation?.target);
+        expect(one.observation?.label).not.toBe(two.observation?.label);
+
+        await session.close();
       },
     );
   });
