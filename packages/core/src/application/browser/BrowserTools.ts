@@ -408,12 +408,15 @@ function labelOf(page: { url?: string; title?: string } | undefined): string {
 }
 
 function formatSnapshot(snapshot: BrowserPageSnapshot): string {
+  const range =
+    snapshot.lines.length === 0
+      ? `no lines at offset ${snapshot.offset} (${snapshot.total} total)`
+      : `showing lines ${snapshot.offset + 1}–${snapshot.offset + snapshot.lines.length} of ${snapshot.total}`;
   const header = [
     `URL: ${snapshot.url}`,
     `Title: ${snapshot.title}`,
     `snapshot ${snapshot.snapshot} — ${snapshot.interactive} interactive element` +
-      `${snapshot.interactive === 1 ? '' : 's'}, showing lines ${snapshot.offset + 1}–` +
-      `${snapshot.offset + snapshot.lines.length} of ${snapshot.total}`,
+      `${snapshot.interactive === 1 ? '' : 's'}, ${range}`,
   ];
   if (snapshot.lines.length === 0) header.push('(The page has no readable elements or text.)');
   const more =
