@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InMemoryJobQueue } from '../../src/adapters/jobs/InMemoryJobQueue.js';
 import { InMemoryRepositories } from '../../src/adapters/memory/InMemoryRepositories.js';
 import {
+  AGENT_BROWSER_TAKEOVER_PREFIX,
   AGENT_TAKEOVER_PREFIX,
   DesktopControlService,
   OWNER_TAKEOVER_PREFIX,
@@ -165,6 +166,99 @@ describe('desktop control (S55)', () => {
     expect(answer.question).toContain('It asks for a CAPTCHA.');
     expect(answer.question).toContain('http://127.0.0.1:3001/desktop');
     expect(service.status().requestedBy).toBe('agent');
+  });
+
+  it('asks for the browser and resumes with a page note, keeping the subject (S60)', async () => {
+    const { service, repos, session, turn } = await setup();
+    after.push(service);
+    const answer = await service.requestByAgent({
+      sessionId: session.id,
+      turnId: turn.id,
+      reason: 'The shop wants a sign-in.',
+      subject: 'browser',
+    });
+    expect(answer.ok).toBe(true);
+    expect(answer.question).toContain(AGENT_BROWSER_TAKEOVER_PREFIX);
+    expect(answer.question).toContain('control of the browser');
+    expect(answer.message).toContain('control of the browser');
+    expect(service.status()).toMatchObject({
+      mode: 'owner',
+      subject: 'browser',
+      requestedBy: 'agent',
+    });
+
+    // The runner pauses the turn after the tool returns; do the same before Give back.
+    const pausedTurn = (await repos.turns.get(turn.id))!;
+    pausedTurn.wait(new Date());
+    await repos.turns.update(pausedTurn, 'running');
+
+    await service.giveBack();
+
+    const turns = await repos.turns.listBySession(session.id);
+    const resume = turns.find((entry) => entry.source === 'resume')!;
+    expect(resume).toBeDefined();
+    const note = (await repos.messages.listBySession(session.id)).find(
+      (message) => message.turnId === resume.id && message.role === 'system',
+    );
+    expect(textOf(note!)).toContain('The owner gave the browser back');
+    expect(textOf(note!)).toContain('fresh browser snapshot');
+  });
+
+  it('resumes a browser takeover turn left by a restart (S60)', async () => {
+    const { repos, session, turn } = await setup();
+    // Rewind the running turn to the state a previous process left it in.
+    const waiting = (await repos.turns.get(turn.id))!;
+    waiting.wait(new Date());
+    await repos.turns.update(waiting, 'running');
+    await repos.messages.append({
+      id: newId(),
+      threadId: session.threadId,
+      sessionId: session.id,
+      turnId: turn.id,
+      role: 'assistant',
+      author: 'assistant',
+      parts: [{ type: 'text', text: `${AGENT_BROWSER_TAKEOVER_PREFIX}\n\nReason` }],
+      withdrawn: false,
+      createdAt: new Date(),
+    });
+
+    // A new process: the service starts in agent mode and recognises the browser question.
+    const services = testServices();
+    const jobs = new InMemoryJobQueue(services.log, services.clock);
+    let mode: DesktopControlMode = 'agent';
+    const sandbox: ControlSandbox = {
+      get desktopMode() {
+        return mode;
+      },
+      enterOwnerControl() {
+        mode = 'owner';
+      },
+      leaveOwnerControl() {
+        mode = 'agent';
+      },
+      fullViewerCredentials: async () => ({ fullControlPassword: 'full-pass' }),
+      captureScreenshot: async () => undefined,
+      onDesktopModeChange: () => () => undefined,
+    };
+    const restarted = new DesktopControlService({
+      sandbox,
+      repos,
+      jobs,
+      events: services.events,
+      clock: services.clock,
+      log: services.log,
+      vision: false,
+    });
+    after.push(restarted);
+    await restarted.start();
+
+    expect((await repos.turns.get(turn.id))!.status).toBe('succeeded');
+    const turns = await repos.turns.listBySession(session.id);
+    const resume = turns.find((entry) => entry.source === 'resume')!;
+    const note = (await repos.messages.listBySession(session.id)).find(
+      (message) => message.turnId === resume.id && message.role === 'system',
+    );
+    expect(textOf(note!)).toContain('Core restarted while the browser was with the owner');
   });
 
   it('refuses a second takeover request while the owner has control', async () => {

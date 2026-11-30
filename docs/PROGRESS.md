@@ -240,7 +240,11 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       integration test reads a fixture title and proves uid 1000 cannot read the profile or reach CDP.)*
 - [ ] **S58** Reading pages
 - [ ] **S59** Committing steps and the trust check
-- [ ] **S60** Browser takeover and profiles
+- [x] **S60** Browser takeover and profiles
+      *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
+      `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
+      integration test sets a cookie in a takeover, sees the batch stop, and finds the cookie after a
+      container restart.)*
 - [ ] **S61** The browser end to end
 - [ ] **S62** Live check and docs
 
