@@ -20,7 +20,8 @@ As before, each step is a GitHub issue (under F07), every commit passes `pnpm ch
   while it works;
 - approval cards appear in the chat, and answering one in the browser or in Telegram closes it in both;
 - you can attach an image or a file to a message, and open the files the agent produces;
-- the desktop viewer and your usage are one click away;
+- everything is in one app: **Chat**, **Computer** (the agent's live desktop, with Take control) and
+  **Usage** are tabs of the same page, and on a wide screen the desktop can sit beside the chat;
 - it works on a phone browser and installs as an app on Windows and Android (no push service);
 - you have used it for real tasks for a few days, and every problem found is an issue.
 
@@ -48,11 +49,12 @@ Proposed by Claude on 2026-11-30 for the owner to overrule; recorded in
 
 | # | Question | Proposal |
 |---|----------|----------|
-| W1 | Stack | **React + Vite + TypeScript** in `packages/web`, as F07 says. Plain CSS with custom properties (light and dark); no UI framework. Markdown through a renderer with raw HTML off |
-| W2 | Served by | **`core`**, as static files at `/` with a fallback to `index.html`, on the same port as the API and viewer. One origin, so no CORS |
-| W3 | Sign-in | The **owner key once**, exchanged for an HttpOnly, SameSite=Strict session cookie, the same as the viewer's (S51). `/api/*` and the events socket accept that cookie as well as the Bearer key; requests that change state also need a matching `Origin` |
-| W4 | One chat | The web UI shows the **owner's main thread**, the same one Telegram uses. No list of chats yet |
-| W5 | Installable app | A **web app manifest** and icons, no service worker caching of the API, and no push service |
+| U1 | Stack | **React + Vite + TypeScript** in `packages/web`, as F07 says. Plain CSS with custom properties (light and dark); no UI framework. Markdown through a renderer with raw HTML off |
+| U2 | Served by | **`core`**, as static files at `/` with a fallback to `index.html`, on the same port as the API and viewer. One origin, so no CORS |
+| U3 | Sign-in | The **owner key once**, exchanged for an HttpOnly, SameSite=Strict session cookie, the same as the viewer's (S51). `/api/*` and the events socket accept that cookie as well as the Bearer key; requests that change state also need a matching `Origin` |
+| U4 | One chat | The web UI shows the **owner's main thread**, the same one Telegram uses. No list of chats yet |
+| U5 | Installable app | A **web app manifest** and icons, no service worker caching of the API, and no push service |
+| U6 | Where the desktop lives | **A Computer tab of the app**, not a separate page: the same noVNC client and cookie-gated relay as the viewer (S51), inside the React app. On a wide screen it can also dock beside the chat. `/desktop` stays until the tab works, then redirects to it |
 
 ## Target additions
 
@@ -60,7 +62,8 @@ Proposed by Claude on 2026-11-30 for the owner to overrule; recorded in
 packages/web/              React + Vite app (new workspace package)
   src/api/                 typed client over @shitsuji/shared (REST + events socket)
   src/chat/                messages, composer, live status, approval cards
-  src/pages/               Chat, Computer, Usage, Sign in
+  src/shell/               the tab bar (Chat, Computer, Usage) and routes
+  src/pages/               Chat, Computer (live desktop, docked view), Usage, Sign in
 packages/core/src/interfaces/http/
   webApp.ts                static files, SPA fallback, cookie sign-in for the API
 ```
@@ -71,8 +74,11 @@ packages/core/src/interfaces/http/
 
 - `packages/web` with React, Vite and TypeScript, in the pnpm workspace; `pnpm build` builds it, `pnpm check`
   type-checks, lints and tests it (Vitest + Testing Library), and the core image includes the built files.
-- `core` serves them at `/` (W2). A sign-in page takes the owner key and sets the session cookie (W3);
+- `core` serves them at `/` (U2). A sign-in page takes the owner key and sets the session cookie (U3);
   `/api/*` and `/api/events` accept the cookie; a wrong key is refused with a delay; sign out clears it.
+- The **app shell**: a top bar with the tabs **Chat**, **Computer** and **Usage** (a bottom bar on a phone),
+  each with its own address (`/`, `/computer`, `/usage`) so Back and bookmarks work. Computer and Usage
+  start as placeholders that S67 fills.
 - `pnpm --filter @shitsuji/web dev` runs Vite with a proxy to a local `core`.
 - *Check:* API tests: the cookie opens `/api/*` and the socket, a request without it is 401, a POST with a
   foreign `Origin` is 403; a component test of the sign-in page.
@@ -83,7 +89,7 @@ packages/core/src/interfaces/http/
 - A composer that never blocks: sending while a turn runs steers it, as the API already does.
 - Streaming replies from `turn.text_delta`; a live status line ("Reading the page…") from tool events; Stop.
 - The socket reconnects and the page resyncs the open turn after a drop or a sleeping laptop.
-- Markdown with code blocks, links opening in a new tab, no raw HTML (W1).
+- Markdown with code blocks, links opening in a new tab, no raw HTML (U1).
 - *Check:* component tests with a fake socket: streaming, Stop, steer, reconnect and resync.
 
 #### S65. Approvals and activity
@@ -104,19 +110,27 @@ packages/core/src/interfaces/http/
 - *Check:* an image attached in the browser is described by the agent (recorded fixture); a file the agent
   writes downloads with the right name and type.
 
-#### S67. Computer and usage
+#### S67. The Computer tab and usage
 
-- A **Computer** page that hosts the existing viewer (S51), with Take control and Give back; a takeover
-  request in the chat links to it.
+- The **Computer** tab (U6) shows the agent's live desktop in the app, using the viewer's noVNC client and
+  relay (S51), not an iframe of `/desktop`. It is watch-only until you press **Take control**; a strip above
+  it says who has control and offers **Give back**. The picture scales to fit, keyboard and pointer go to it
+  only while you have control, and it connects only while visible.
+- **Side by side:** on a screen wide enough (1,280 px and up), a toggle docks the desktop to the right of the
+  chat, so you can talk to the agent and watch it work at once. The choice is remembered on that device.
+- A takeover request in the chat (`computer.request_takeover`, `browser.request_takeover`) has an **Open
+  Computer** button that switches to the tab, or opens the docked view, ready to take control.
+- `/desktop` redirects to `/computer` once the tab is in place.
 - A **Usage** page: spend this month against the limit, by day and by purpose (`/api/usage`), and recent
   actions with their receipts (`/api/activity`).
-- *Check:* component tests; the viewer still needs the session cookie.
+- *Check:* component tests (watch-only by default, Take control and Give back, docked view); the relay still
+  refuses a request without the session cookie.
 
 #### S68. Phone and install
 
 - The layout works from 360 px wide up, with a 16 px gutter and no sideways scrolling; light and dark
   follow the system.
-- The web app manifest and icons (W5): "Install" in Edge or Chrome on Windows, "Add to home screen" on
+- The web app manifest and icons (U5): "Install" in Edge or Chrome on Windows, "Add to home screen" on
   Android.
 - *Check:* a viewport test at 360 px; the manifest validates.
 
