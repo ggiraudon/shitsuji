@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import { configFromEnv } from './config.js';
 import { A11yService, a11yHelperArgv } from './a11y.js';
+import { BrowserService } from './browser.js';
 import { DesktopService, SetprivDesktopRunner } from './desktop.js';
 import { ExecSupervisor, setprivCommand } from './exec.js';
 import { SandboxFilesService } from './files.js';
@@ -69,6 +71,22 @@ async function main(): Promise<void> {
     if (await a11y.start()) await a11y.startupCheck();
     else log('warn', 'The accessibility helper did not start; desktop.inspect is unavailable.');
   }
+  const browser =
+    config.desktopEnabled && fs.existsSync(config.chromiumPath)
+      ? new BrowserService({
+          profilesRoot: config.browserProfilesRoot,
+          downloadsDir: config.browserDownloadsDir,
+          chromiumPath: config.chromiumPath,
+          display: config.display,
+          timeoutMs: config.browserTimeoutMs,
+          log,
+        })
+      : undefined;
+  // A read-only profiles folder (no volume mounted) only costs the browser capability; sandboxd and
+  // the desktop still start, and /capabilities simply omits `browser`.
+  const activeBrowser = browser?.start() ? browser : undefined;
+  if (activeBrowser) log('info', 'The browser is available');
+  else if (config.desktopEnabled) log('warn', 'The browser capability is unavailable.');
   const server = createSandboxServer({
     token: config.token,
     files: new SandboxFilesService(paths),
@@ -76,6 +94,7 @@ async function main(): Promise<void> {
     maxBodyBytes: config.maxBodyBytes,
     vncPasswordsFile: config.vncPasswordsFile,
     ...(a11y && { a11y }),
+    ...(activeBrowser && { browser: activeBrowser }),
     ...(config.desktopEnabled && {
       desktop: new DesktopService({
         display: config.display,
@@ -106,6 +125,7 @@ async function main(): Promise<void> {
   const stop = () => {
     exec.stopAll();
     a11y?.stop();
+    void activeBrowser?.stop();
     server.close(() => process.exit(0));
   };
   process.on('SIGINT', stop);

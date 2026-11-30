@@ -15,7 +15,9 @@
 # and cannot read them.
 
 # The base image is the untagged local build by default, which is what Compose's `sandbox-base`
-# service tags. Integration builds pass the base tag explicitly so they never depend on `latest`.
+# service tags; Compose also passes its image as the `sandbox-base` named build context so the
+# desktop build always waits for it. Integration builds pass the tag explicitly so they never
+# depend on `latest`.
 ARG SANDBOX_BASE=shitsuji/sandbox
 FROM ${SANDBOX_BASE}
 
@@ -78,9 +80,16 @@ RUN apt-get update \
 # strips them; do it again after installing, and never add a capability.
 RUN find / -xdev -perm -4000 -exec chmod u-s {} +
 
+# The browser profiles root (F09, S57). Compose mounts a volume here; without one the image directory
+# is still there (read-only at runtime), so the desktop hook has nothing to create.
+RUN mkdir -p /data/browser-profiles \
+ && chown 1001:1000 /data/browser-profiles \
+ && chmod 0700 /data/browser-profiles
+
 RUN mkdir -p /etc/supervisor/conf.d
 COPY --chmod=0755 docker/sandbox-desktop/sandbox-desktop /usr/local/bin/sandbox-desktop
 COPY --chmod=0755 docker/sandbox-desktop/start-sandboxd /usr/local/bin/start-sandboxd
+COPY --chmod=0755 docker/sandbox-desktop/chromium-capped /usr/local/bin/chromium-capped
 COPY --chmod=0755 docker/sandbox-desktop/a11y_helper.py /app/a11y_helper.py
 COPY --chmod=0755 docker/sandbox-desktop/fit-windows.py /usr/local/bin/fit-windows.py
 COPY --chmod=0644 docker/sandbox-desktop/supervisord.conf /etc/supervisor/supervisord.conf

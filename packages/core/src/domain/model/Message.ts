@@ -32,6 +32,14 @@ export interface ImageAttachment {
   name?: string;
 }
 
+/** One look at a target whose later looks supersede it in the model context (#153). */
+export interface ToolObservation {
+  /** Stable key such as `desktop:window:Calc`; only the latest result per key is sent in full. */
+  target: string;
+  /** A one-line name for this look, e.g. `snapshot s5 of Calc`; it becomes the superseded stub. */
+  label: string;
+}
+
 /**
  * One piece of a message. A message can mix text, images, tool calls and tool results. Order carries
  * meaning: the tool results of a step follow the assistant message that asked for them. The array is
@@ -65,6 +73,10 @@ export type ContentPart =
       isError: boolean;
       /** Images the tool returned, by workspace reference; loaded when the context is built. */
       images?: ImageAttachment[];
+      /** The tool the result answers, for a compact summary of old results (#153). */
+      toolName?: string;
+      /** The target this result observed; older results for it become a one-line stub (#153). */
+      observation?: ToolObservation;
     }
   | {
       /** Model reasoning (e.g. DeepSeek): kept in the transcript, never shown as the reply. */

@@ -189,7 +189,7 @@ keyboard), because a Calc cell is not an AT-SPI editable-text object and `comput
 without a vision model. The helper caps a huge Calc grid, includes `file chooser`/`alert` windows, and
 `ctrl+s` is in the key allow-list. The real integration test opens Calc, fills A1/B1, saves through the
 file chooser and reads `/workspace/calc.csv` with `workspace.exec`. The offline eval reports 2,000/200
-tokens for structure-only (context 2,585) and 3,200/320 for screenshots (context 3,498); the structure
+tokens for structure-only (context 3,247) and 3,200/320 for screenshots (context 4,160); the structure
 run starts with Calc closed, launches it through `desktop.act`, and sends zero images.
 The default screen is now 1920x1080: the Save dialog is 888 px tall, which put its buttons below a
 1440x900 screen. A `fit-windows` watcher (uid 1000) moves and shrinks a window that an app still opens
@@ -197,6 +197,11 @@ past an edge, because xfwm4 has no setting that fits an oversized window; on the
 dialog lands at (403,150) 1124x888, and a forced 2600x2300 window is clamped to the work area. A node
 that the app does not render, or whose centre is off the screen, is marked `(offscreen)`: on a
 1440x900 display the Save dialog's Save and Cancel buttons carry it, and on 1920x1080 they do not.
+`desktop.act` keeps the AT-SPI element of a snapshot ref instead of walking the tree again, and accepts
+up to 20 `{ type }`/`{ key }` steps as one trusted call, so a cell and its commit cost one decision.
+Follow-up #151 then added the app-wide search, `desktop.wait`, the focus/window report after an act,
+two-line errors with a remedy, `press|click` fallbacks, `desktop.windows`/`desktop.window`, and
+clipboard typing for accented text; the prompt was kept to one extra bullet.
 
 ### The browser
 
@@ -220,7 +225,7 @@ it on the live stack with the measurement SQL from doc 13.
   `DOM.*` and `Input.*` calls address the node by `backendNodeId`; screenshots come from the page capture
   with a frame hash. Playwright is itself a CDP client, so the wire is not where the speed comes from —
   observing less, and less often, is.
-- One browser context per session; named persistent profiles (default `default`). The context also owns
+- One browser context per session; named persistent profiles, defaulting to the session id. The context also owns
   that session's snapshot registry and screenshot cache, so two sessions never mix refs.
 - The `BrowserBackend` / `BrowserSession` port from F09, implemented by the `shitsuji` driver over new
   `sandboxd` routes. The driver advertises `browser`. Endpoints carry the session id, so the
@@ -236,6 +241,20 @@ it on the live stack with the measurement SQL from doc 13.
 - *Check:* integration test: open a page served by a fixture container, read its title; a command as uid
   1000 cannot read the profile folder or connect to the browser; a reload makes an old ref fail with "take a
   new snapshot"; two identical captures share one hash; two calls on one session run one after the other.
+
+Implemented: `sandboxd` starts Chromium with `playwright-core` over a debugging pipe on `:0` and keeps a
+raw CDP session on the page for S58. The image's `chromium-capped` wrapper re-execs Chromium with empty
+inheritable, ambient and bounding capability sets and `no-new-privs`, because it would otherwise inherit
+sandboxd's ambient `setuid,setgid,setpcap,kill`; `--no-sandbox` is acceptable then because the container has
+no capabilities, no setuid binaries and no-new-privs. One persistent context per session lives under
+`/data/browser-profiles` (uid 1001, 0700), calls are serialized, a 60 s deadline kills first and waits at
+most 5 s for the abandoned call before killing again, and downloads go to `/workspace/downloads`. Without
+the profiles volume the image directory is read-only, so sandboxd logs one warning, advertises no browser
+and still starts the desktop. Navigation accepts `http:`,
+`https:`, an inert `data:` page (the integration fixture) and `about:blank` only; a session or profile name
+cannot be `.`/`..`, and the resolved profile path must stay under the volume. The integration test reads a
+fixture title, sees a stable frame hash, cannot read the profile folder as uid 1000, finds no 9222/CDP port,
+and asserts every Chromium process has `Cap*` 0 and `NoNewPrivs` 1.
 
 #### S58. Reading pages
 - `browser.open`, `browser.navigate`, `browser.snapshot`, `browser.read`, `browser.screenshot`, `browser.back`,

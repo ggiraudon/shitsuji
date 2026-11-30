@@ -236,7 +236,7 @@ export class ContextBuilder {
     }
 
     const visible = trimToWholeExchanges(sources).filter((message) => !message.withdrawn);
-    const ordered = normaliseToolOrder(visible);
+    const ordered = stubSupersededObservations(normaliseToolOrder(visible));
     const vision = this.deps.visionAvailable === true;
     const pruned = pruneImages(
       ordered.map((m) => ({ role: m.role, parts: m.parts })),
@@ -534,6 +534,33 @@ function latestWithRole(messages: Message[], role: Message['role']): Message | u
 function trimToWholeExchanges(messages: Message[]): Message[] {
   const first = messages.findIndex((m) => m.role === 'user');
   return first === -1 ? messages : messages.slice(first);
+}
+
+/**
+ * Keeps only the newest observation per target in full; every older one becomes one line
+ * (`snapshot s5 of Calc, superseded`). The stored transcript is untouched: this is the model's view
+ * of it (#153).
+ */
+function stubSupersededObservations(messages: readonly Message[]): Message[] {
+  const latest = new Map<string, number>();
+  messages.forEach((message, index) => {
+    for (const part of message.parts) {
+      if (part.type === 'tool_result' && part.observation) {
+        latest.set(part.observation.target, index);
+      }
+    }
+  });
+  return messages.map((message, index) => {
+    let changed = false;
+    const parts = message.parts.map((part) => {
+      if (part.type !== 'tool_result' || !part.observation) return part;
+      if (latest.get(part.observation.target) === index) return part;
+      changed = true;
+      const { images: _images, ...rest } = part;
+      return { ...rest, content: `${part.observation.label}, superseded`, isError: false };
+    });
+    return changed ? { ...message, parts } : message;
+  });
 }
 
 /**

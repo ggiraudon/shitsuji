@@ -224,7 +224,7 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       chooser`/`alert` windows and caps a huge Calc grid at 3,000 visits / 1,500 nodes so a tree no
       longer times out. The offline eval has `desktop-calc-structure` (desktop.inspect/act only,
       starts with Calc closed, launches it, zero images) and `desktop-calc-screens` (computer.act);
-      both pass, at 2,000/200 tokens with context 2,585 and 3,200/320 with context 3,498. After the
+      both pass, at 2,000/200 tokens with context 3,247 and 3,200/320 with context 4,160. After the
       live run, `desktop.act` keeps the AT-SPI element of a snapshot ref instead of re-walking the
       tree, takes up to 20 `{type}`/`{key}` steps as one trusted call, and the screen defaults to
       1920x1080 with a `fit-windows` watcher for windows an app opens past an edge. The prompt
@@ -232,7 +232,12 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       control for sign-ins/CAPTCHAs, never type a secret the owner did not give. F10's acceptance
       criteria are ticked and the class map records the desktop classes. The live viewer run is the
       remaining manual check.)*
-- [ ] **S57** The browser in `sandboxd`
+- [x] **S57** The browser in `sandboxd`
+      *(Playwright launches Chromium on the display over a debugging pipe, one persistent context per
+      session under the `browser-profiles` volume (uid 1001, 0700), calls serialized with a 60 s deadline,
+      downloads in `/workspace/downloads`, and a raw CDP session for S58. `chromium-capped` drops all
+      capabilities and sets no-new-privs; navigation is limited to http/https/data/about:blank. The
+      integration test reads a fixture title and proves uid 1000 cannot read the profile or reach CDP.)*
 - [ ] **S58** Reading pages
 - [ ] **S59** Committing steps and the trust check
 - [ ] **S60** Browser takeover and profiles
@@ -329,16 +334,26 @@ agent can reach the issues. Decisions Y1–Y4 are made.
 
 ### [F10 — Desktop environment and computer use](features/F10-desktop.md)
 
-- [ ] `docker compose up` starts the desktop; the web UI shows it live.
-- [ ] The agent opens LibreOffice Calc, types numbers, saves a file to `/workspace`, and `workspace.exec` can read it.
-- [ ] The same Calc task completes **using only `desktop.inspect` / `desktop.act`**, with no screenshot sent to
+- [x] `docker compose up` starts the desktop; the web UI shows it live.
+      *(The image job starts the desktop; the viewer page and relay are covered by the API integration
+      test. The owner's live run with the viewer open is S62.)*
+- [x] The agent opens LibreOffice Calc, types numbers, saves a file to `/workspace`, and `workspace.exec` can read it.
+      *(The desktop integration test drives exactly this flow.)*
+- [x] The same Calc task completes **using only `desktop.inspect` / `desktop.act`**, with no screenshot sent to
       the model; an eval ([F22](features/F22-observability-and-cost.md)) compares its tokens and success rate with the
       screenshot-only run.
-- [ ] `desktop.inspect` on Thunar, the XFCE terminal and Chromium returns named elements; the startup check
+      *(`desktop-calc-structure` sends zero images and passes offline; `desktop-calc-screens` is the
+      screenshot-only comparison.)*
+- [x] `desktop.inspect` on Thunar, the XFCE terminal and Chromium returns named elements; the startup check
       reports any allowed app that publishes no tree.
-- [ ] Acting on a ref after the window changed returns "stale" instead of clicking the wrong thing.
-- [ ] Take control / Give back works and the agent continues.
-- [ ] No desktop port is reachable from the host or LAN without going through `core`.
+      *(The accessibility integration test reads all three.)*
+- [x] Acting on a ref after the window changed returns "stale" instead of clicking the wrong thing.
+      *(The helper's snapshot check and its integration test.)*
+- [x] Take control / Give back works and the agent continues.
+      *(Unit tests for the mode, pause and resume; the API integration test takes control, sends
+      full-control input, and sees the stream close on Give back.)*
+- [x] No desktop port is reachable from the host or LAN without going through `core`.
+      *(The image job checks 5900/6080/6081; Compose publishes none.)*
 
 ### [F11 — Trust and approvals](features/F11-trust-and-approvals.md)
 

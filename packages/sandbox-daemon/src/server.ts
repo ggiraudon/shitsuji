@@ -6,6 +6,14 @@ import {
   SANDBOX_ROUTES,
   SANDBOX_TOKEN_HEADER,
   capabilitiesReplySchema,
+  browserCloseReplySchema,
+  browserCloseRequestSchema,
+  browserNavigateReplySchema,
+  browserNavigateRequestSchema,
+  browserOpenReplySchema,
+  browserOpenRequestSchema,
+  browserScreenshotReplySchema,
+  browserScreenshotRequestSchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
@@ -24,6 +32,7 @@ import {
   desktopScreenshotQuerySchema,
   desktopScreenshotReplySchema,
   desktopStateReplySchema,
+  desktopWindowActionRequestSchema,
   desktopWindowsReplySchema,
   errorReplySchema,
   execEventSchema,
@@ -57,6 +66,7 @@ import {
 import { z, type ZodIssue, type ZodTypeAny } from 'zod';
 import type { A11yService } from './a11y.js';
 import { tokenMatches } from './auth.js';
+import type { BrowserService } from './browser.js';
 import type { DesktopService } from './desktop.js';
 import type { ExecSupervisor } from './exec.js';
 import { invalidRequest, notFound, SandboxHttpError, tooLarge } from './errors.js';
@@ -76,6 +86,8 @@ export interface SandboxServerDeps {
   desktop?: DesktopService;
   /** The AT-SPI helper and its startup check (S54); absent when the desktop is off. */
   a11y?: A11yService;
+  /** Chromium driven over a pipe (S57); absent on the base image or without the binary. */
+  browser?: BrowserService;
 }
 
 /**
@@ -110,9 +122,16 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
                 takeControl: false,
               },
             }),
+            ...(deps.browser && {
+              browser: { cdp: true, persistentProfiles: true },
+            }),
           }),
         );
       }
+      const browser = (): BrowserService => {
+        if (!deps.browser) throw notFound('The browser is not available in this sandbox.');
+        return deps.browser;
+      };
       if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.viewerCredentials) {
         return send(res, 200, await readViewerCredentials(deps.vncPasswordsFile));
       }
@@ -231,6 +250,14 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
           await desktop().launch(request.app);
           return send(res, 200, desktopLaunchReplySchema.parse({ launched: true }));
         }
+        case SANDBOX_ROUTES.desktopWindow: {
+          const request = parse(desktopWindowActionRequestSchema, body);
+          return send(
+            res,
+            200,
+            desktopWindowsReplySchema.parse(await desktop().windowAction(request)),
+          );
+        }
         case SANDBOX_ROUTES.desktopClipboard: {
           const request = parse(desktopClipboardRequestSchema, body);
           await desktop().writeClipboard(request.text);
@@ -243,6 +270,45 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
         case SANDBOX_ROUTES.desktopA11yAct: {
           const request = parse(desktopA11yActRequestSchema, body);
           return send(res, 200, desktopA11yActReplySchema.parse(await a11y().act(request)));
+        }
+        case SANDBOX_ROUTES.browserOpen: {
+          const request = parse(browserOpenRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserOpenReplySchema.parse(await browser().open(request.sessionId, request.profile)),
+          );
+        }
+        case SANDBOX_ROUTES.browserNavigate: {
+          const request = parse(browserNavigateRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserNavigateReplySchema.parse(
+              await browser().navigate(request.sessionId, request.url, request.waitUntil),
+            ),
+          );
+        }
+        case SANDBOX_ROUTES.browserScreenshot: {
+          const request = parse(browserScreenshotRequestSchema, body);
+          const shot = await browser().screenshot(request.sessionId, request.scale);
+          return send(
+            res,
+            200,
+            browserScreenshotReplySchema.parse({
+              encoding: 'base64',
+              mediaType: 'image/png',
+              ...shot,
+            }),
+          );
+        }
+        case SANDBOX_ROUTES.browserClose: {
+          const request = parse(browserCloseRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserCloseReplySchema.parse({ closed: await browser().close(request.sessionId) }),
+          );
         }
         default:
           throw notFound(`No route for POST ${url.pathname}.`);

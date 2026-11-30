@@ -51,6 +51,13 @@ Work is tracked in GitHub issues on `ggiraudon/shitsuji`; the docs stay the spec
   with `C:\Program Files\Git\bin\bash.exe`, and add `C:\Program Files\Docker\Docker\resources\bin` to `PATH`
   for `docker`.
 - Line endings are **LF** (enforced by `.gitattributes`).
+- **Memory is capped.** Every Compose service has a `mem_limit` (core 1g, postgres 1g, sandbox 6g, the
+  sidecars 128-512m; the values and reasons are in `compose.yaml`). The integration tests start their
+  containers with `--memory`/`--memory-swap` and label them `shitsuji.test=1` plus the owning pid and
+  start time; `globalSetup` removes only leftovers whose pid is gone (or that are older than six
+  hours), so another worktree's live run is untouched. Docker Desktop's WSL2 VM itself is not capped
+  in the repo; a runaway that keeps growing with no activity is a bug to report, not something to
+  raise.
 - Docker Desktop mounts Windows folders slowly and file watching across them is unreliable. So dev containers
   keep `node_modules` and database data in named volumes and run watchers inside the container.
 - Compose files must run unchanged on a plain Linux host: no Windows paths, no `host.docker.internal`, and no
@@ -125,6 +132,10 @@ committing on the result.
 - Unit tests use the in-memory adapters, and make no network or Docker calls.
 - Model adapters are tested against recorded HTTP fixtures. **No live model calls in tests.**
 - Postgres adapters are tested against real Postgres (Testcontainers), not mocks.
+- **One desktop integration file at a time** (`viewer.int.test.ts`, and later the browser desktop test):
+  each starts a 3 GB sandbox with LibreOffice, Xvfb and two VNC servers. Several worktrees running one
+  at once exhaust the machine and make the timing tests flaky. When the build cache has grown (several
+  worktrees building the 2.9 GB desktop image), run `docker builder prune`.
 - When fixing a bug, first add a test that fails because of it.
 
 ## Borrowing ideas

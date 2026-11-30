@@ -378,6 +378,8 @@ export const desktopWindowSchema = z
     width: z.number().int().nonnegative(),
     height: z.number().int().nonnegative(),
     desktop: z.number().int(),
+    /** The window's WM_CLASS application, e.g. `soffice` (#151). */
+    app: z.string().max(200).optional(),
   })
   .strict();
 export type DesktopWindow = z.infer<typeof desktopWindowSchema>;
@@ -386,6 +388,51 @@ export const desktopWindowsReplySchema = z
   .object({ windows: z.array(desktopWindowSchema) })
   .strict();
 export type DesktopWindowsReply = z.infer<typeof desktopWindowsReplySchema>;
+
+/** Move, resize or focus one window; the reply is the window list after the change (#151). */
+export const desktopWindowActionRequestSchema = z
+  .object({
+    /** The window id (`0x…`) or a title substring. */
+    window: z.string().min(1).max(500),
+    action: z.enum(['move', 'resize', 'focus']),
+    x: z.number().int().min(-100_000).max(100_000).optional(),
+    y: z.number().int().min(-100_000).max(100_000).optional(),
+    width: z.number().int().min(50).max(100_000).optional(),
+    height: z.number().int().min(50).max(100_000).optional(),
+  })
+  .strict()
+  .superRefine((request, ctx) => {
+    if (request.action === 'move' && (request.x === undefined || request.y === undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['x'], message: 'is required for move' });
+    }
+    if (
+      request.action === 'resize' &&
+      (request.width === undefined || request.height === undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['width'],
+        message: 'is required for resize',
+      });
+    }
+    if (request.action === 'focus' && request.x !== undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['x'], message: 'is only for move' });
+    }
+    if (request.action !== 'move' && request.y !== undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['y'], message: 'is only for move' });
+    }
+    if (request.action !== 'resize' && request.width !== undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['width'], message: 'is only for resize' });
+    }
+    if (request.action !== 'resize' && request.height !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['height'],
+        message: 'is only for resize',
+      });
+    }
+  });
+export type DesktopWindowActionRequest = z.infer<typeof desktopWindowActionRequestSchema>;
 
 export const desktopLaunchRequestSchema = z.object({ app: desktopAppSchema }).strict();
 export type DesktopLaunchRequest = z.infer<typeof desktopLaunchRequestSchema>;
@@ -417,9 +464,27 @@ export type DesktopOcrReply = z.infer<typeof desktopOcrReplySchema>;
 
 // ---- accessibility tree (S54) ------------------------------------------------------------------
 
-/** Actions `desktop.act` may run on an element ref; both are local desktop writes. */
+/** AT-SPI action names `desktop.act` may try, in the order the model writes them (S56, #151). */
+export const DESKTOP_A11Y_PRESS_ACTIONS = [
+  'click',
+  'press',
+  'activate',
+  'open',
+  'jump',
+  'toggle',
+] as const;
+/** The act actions that write through the tree; `set_text` is the other one. */
 export const DESKTOP_A11Y_ACTIONS = ['click', 'set_text'] as const;
-export const desktopA11yActionSchema = z.enum(DESKTOP_A11Y_ACTIONS);
+const a11yPressPattern = new RegExp(
+  `^(${DESKTOP_A11Y_PRESS_ACTIONS.join('|')})(\\|(${DESKTOP_A11Y_PRESS_ACTIONS.join('|')})){0,3}$`,
+);
+/** A press list like `press|click`, or `set_text`; the helper reports which one ran. */
+export const desktopA11yActionSchema = z
+  .string()
+  .max(200)
+  .refine((value) => value === 'set_text' || a11yPressPattern.test(value), {
+    message: 'is not a press action list or set_text',
+  });
 export type DesktopA11yAction = z.infer<typeof desktopA11yActionSchema>;
 
 /** A ref is snapshot-scoped and never an AT-SPI object path. */
@@ -436,6 +501,8 @@ export const desktopA11yNodeSchema = z
     /** The AT-SPI role name, e.g. `push button`. */
     role: z.string().min(1).max(200),
     name: z.string().max(500).optional(),
+    /** The window the node belongs to, for a search across an app's windows. */
+    window: z.string().max(500).optional(),
     /** Editable or displayed text, truncated by the helper. */
     value: z.string().max(2_000).optional(),
     states: z.array(z.string().max(40)).max(20),
@@ -451,6 +518,8 @@ export const desktopA11yTreeReplySchema = z
   .object({
     app: z.string().max(200),
     window: z.string().max(500),
+    /** The windows a single search covered (an app search); absent for one window. */
+    windows: z.array(z.string().max(500)).max(50).optional(),
     snapshot: snapshotSchema,
     nodes: z.array(desktopA11yNodeSchema).max(10_000),
     /** How many interesting nodes the tree had before any cap. */
@@ -476,12 +545,19 @@ export type DesktopA11yTreeQuery = z.infer<typeof desktopA11yTreeQuerySchema>;
 export const desktopA11yFindQuerySchema = z
   .object({
     window: z.string().min(1).max(500).optional(),
+    /** Search every window of this app, dialogs included, instead of one window. */
+    app: z.string().min(1).max(200).optional(),
     name: z.string().min(1).max(200).optional(),
     role: z.string().min(1).max(200).optional(),
+    /** Match the whole name/role instead of a substring. */
+    exact: z.boolean().optional(),
   })
   .strict()
   .refine((query) => query.name !== undefined || query.role !== undefined, {
     message: 'name or role is required',
+  })
+  .refine((query) => !(query.window !== undefined && query.app !== undefined), {
+    message: 'give a window or an app, not both',
   });
 export type DesktopA11yFindQuery = z.infer<typeof desktopA11yFindQuerySchema>;
 
@@ -513,6 +589,10 @@ export const desktopA11yActReplySchema = z
   .object({
     ok: z.literal(true),
     action: desktopA11yActionSchema,
+    /** The AT-SPI action that actually ran, or `focus` when none did (#151). */
+    ran: z.string().max(80).optional(),
+    /** False when the app did not confirm the action; the tool says "sent, unconfirmed". */
+    confirmed: z.boolean().optional(),
     role: z.string().min(1).max(200),
     name: z.string().max(500).optional(),
     /** The window and app the element belongs to, so the caller can take a fresh snapshot. */
@@ -549,6 +629,104 @@ export const healthReplySchema = z
   .strict();
 export type HealthReply = z.infer<typeof healthReplySchema>;
 
+// ---- browser (S57) -----------------------------------------------------------------------------
+
+/** The longest page URL the daemon accepts; a data: URL for a fixture fits easily. */
+export const BROWSER_MAX_URL_LENGTH = 8_192;
+
+const browserUrlSchema = z
+  .string()
+  .min(1)
+  .max(BROWSER_MAX_URL_LENGTH)
+  .refine((value) => {
+    if (value === 'about:blank') return true;
+    try {
+      // Only the web and an inert data: page (the integration fixture). file:, chrome:, view-source:
+      // and javascript: would read the daemon's files or run in the page's origin.
+      return ['http:', 'https:', 'data:'].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }, 'must be http, https, data or about:blank');
+
+const browserSessionIdSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[a-zA-Z0-9._:-]+$/, 'has characters a session id cannot carry')
+  .refine((value) => value !== '.' && value !== '..', 'must name a session, not a folder');
+
+export const browserOpenRequestSchema = z
+  .object({
+    /** The core session that owns this context; the session id keys the daemon's registry. */
+    sessionId: browserSessionIdSchema,
+    /** A named persistent profile under the browser-profiles volume; defaults to the session id. */
+    profile: z
+      .string()
+      .regex(/^[a-zA-Z0-9._-]{1,64}$/)
+      .refine((value) => value !== '.' && value !== '..', 'must name a profile, not a folder')
+      .optional(),
+  })
+  .strict();
+
+export const browserPageStateSchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    /** Bumped on every navigation and reload; refs will be bound to it in S58. */
+    revision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BrowserPageState = z.infer<typeof browserPageStateSchema>;
+
+export const browserOpenReplySchema = browserPageStateSchema
+  .extend({
+    /** True when the context writes to a named profile directory on the volume. */
+    persistent: z.boolean(),
+  })
+  .strict();
+export type BrowserOpenReply = z.infer<typeof browserOpenReplySchema>;
+
+export const browserNavigateRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    url: browserUrlSchema,
+    waitUntil: z.enum(['load', 'domcontentloaded']).default('load'),
+  })
+  .strict();
+
+export const browserNavigateReplySchema = browserPageStateSchema;
+
+export const browserCloseRequestSchema = z.object({ sessionId: browserSessionIdSchema }).strict();
+
+export const browserCloseReplySchema = z.object({ closed: z.boolean() }).strict();
+
+export const browserScreenshotRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** 0.05..1; omitted means fit within DESKTOP_MAX_LONG_SIDE. */
+    scale: z.number().min(0.05).max(1).optional(),
+  })
+  .strict();
+
+export const browserScreenshotReplySchema = z
+  .object({
+    encoding: z.literal('base64'),
+    content: z.string(),
+    mediaType: z.literal('image/png'),
+    /** The returned PNG's size. */
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    /** The page viewport before scaling. */
+    originalWidth: z.number().int().positive(),
+    originalHeight: z.number().int().positive(),
+    scale: z.number().positive().max(1),
+    /** SHA-256 of the PNG bytes; two identical frames share it. */
+    frameHash: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+export type BrowserScreenshotReply = z.infer<typeof browserScreenshotReplySchema>;
+
 export const capabilitiesReplySchema = z
   .object({
     version: z.number().int(),
@@ -561,6 +739,14 @@ export const capabilitiesReplySchema = z
         accessibility: z.boolean(),
         screenshots: z.boolean(),
         takeControl: z.boolean(),
+      })
+      .strict()
+      .optional(),
+    /** F09/S57: Playwright drives a Chromium over a pipe; there is no CDP TCP port. */
+    browser: z
+      .object({
+        cdp: z.boolean(),
+        persistentProfiles: z.boolean(),
       })
       .strict()
       .optional(),
@@ -594,6 +780,7 @@ export const SANDBOX_ROUTES = {
   desktopInputMouse: '/desktop/input/mouse',
   desktopInputKeyboard: '/desktop/input/keyboard',
   desktopWindows: '/desktop/windows',
+  desktopWindow: '/desktop/window',
   desktopLaunch: '/desktop/apps/launch',
   desktopClipboard: '/desktop/clipboard',
   desktopOcr: '/desktop/ocr',
@@ -601,4 +788,8 @@ export const SANDBOX_ROUTES = {
   desktopA11yFind: '/desktop/a11y/find',
   desktopA11yAct: '/desktop/a11y/act',
   desktopA11yStatus: '/desktop/a11y/status',
+  browserOpen: '/browser/open',
+  browserNavigate: '/browser/navigate',
+  browserClose: '/browser/close',
+  browserScreenshot: '/browser/screenshot',
 } as const;

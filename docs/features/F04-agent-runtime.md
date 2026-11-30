@@ -231,25 +231,36 @@ The mood, which changes far more often, is a separate feature that lives in the 
 
 #### Compaction
 
-When the transcript approaches the chat model's context window, or passes the most messages a call sends
-(the history limit, 40), the `Compactor` summarises the messages **older than the open request** into the
-session's rolling summary. On the message limit alone it keeps the newest half visible, cut at the start
-of an exchange, so it doesn't run every turn. `sessions.summary_count` is the watermark: the messages a
-summary covers stay in the database but are no longer sent, so nothing is summarised twice.
+When the transcript approaches the chat model's context window (the token estimate, when the catalogue
+knows it) or, with no known window, passes the most messages a call sends (the history limit, 40), the
+`Compactor` summarises the messages **older than the open request** into the session's rolling summary.
+On the message limit alone it keeps the newest half visible, cut at the start of an exchange, so it
+doesn't run every turn. `sessions.summary_count` is the watermark: the messages a summary covers stay in
+the database but are no longer sent, so nothing is summarised twice.
 
-The summarize requests are chunked to fit their input (24,000 characters each, at most four per
-compaction), and each folds into the summary so far. The watermark only moves past messages a request
-actually saw; if one fails, the earlier chunks are kept and the rest waits for the next call. Only a
-single message larger than a whole chunk is cut. `CompactionSummaryInjectable` puts the summary at the
-start of the history, and the newest request is never summarised away (F04 criterion 5).
+A turn compacts **at most once**, in one round, so a long desktop turn cannot spend several steps on
+summarising; the watermark moves past one chunk and the next turn continues. The summarize request is
+chunked to fit its input (24,000 characters); if it fails, nothing moves. Old tool results are rendered
+as one short line (tool, outcome, first 300 characters), and a result a tool marked as an **observation**
+of a target (a desktop window or app, later a browser session) is rendered as its stub
+(`snapshot s5 of Calc, superseded`). Only a single message larger than a whole chunk is cut.
+`CompactionSummaryInjectable` puts the summary at the start of the history, and the newest request is
+never summarised away (F04 criterion 5).
+
+The context builder itself keeps only the **latest observation per target** in full: an older
+observation of the same window or app becomes `snapshot s5 of Calc, superseded`, images included in the
+stub being dropped. The stored transcript still has every result, so a receipt or a debug view shows
+what was observed; the model just does not pay for the same tree twice.
 
 A summary needs no chain of thought, so the request asks the adapter for no reasoning (`reasoning:
-'off'`; DeepSeek takes `thinking: {"type":"disabled"}`) and allows 2,048 output tokens, with the
-200-word limit kept in the prompt. Before #150, a reasoning model spent the whole 600-token budget
-thinking, returned empty text, and the compactor tried again before every step of the turn. Now an
-empty or failed summary logs a warning with the finish reason and the output/reasoning token counts,
-and the compactor makes **one attempt per turn**: after a failure it leaves the turn alone and tries
-again in the next turn, so a model that cannot summarise costs one call, not one per step.
+'off'`; DeepSeek takes `thinking: {"type":"disabled"}`) and allows 2,048 output tokens. The 200-word
+limit is enforced: a reply cut off by the output limit or longer than 200 words is re-asked once with a
+shorter instruction, and if it is still over, the previous summary stays — a cut summary is never
+stored. Each summarize call records its duration and word count in `turn_events` (kind `summarize`), so
+compaction time appears in the turn timeline. An empty or failed summary logs a warning with the finish
+reason and the output/reasoning token counts, and the compactor makes **one attempt per turn**: after a
+failure it leaves the turn alone and tries again in the next turn, so a model that cannot summarise
+costs one call, not one per step.
 
 ### Interruptions and failures
 

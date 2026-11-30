@@ -581,3 +581,57 @@ describe('ContextBuilder: images (S52)', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('observations in the model context (#153)', () => {
+  it('keeps only the latest observation per target in full, stubbing the older ones', async () => {
+    const { builder, append, session, turn, repos } = await fixture([], { historyLimit: 30 });
+    const oldTurn = newId<TurnId>();
+    const observation = async (id: string, label: string, content: string, turnId: TurnId) => {
+      await append(
+        'assistant',
+        [
+          {
+            type: 'tool_call',
+            call: { id: asId<ToolCallId>(id), name: 'desktop.inspect', arguments: {} },
+          },
+        ],
+        turnId,
+      );
+      return append(
+        'tool',
+        [
+          {
+            type: 'tool_result',
+            toolCallId: asId<ToolCallId>(id),
+            content,
+            isError: false,
+            toolName: 'desktop.inspect',
+            observation: { target: 'desktop:window:Calc', label },
+          },
+        ],
+        turnId,
+      );
+    };
+
+    await append('user', [{ type: 'text', text: 'Look at Calc' }], oldTurn);
+    await observation('c1', 'snapshot s1 of Calc', 'OLD TREE ONE', oldTurn);
+    await observation('c2', 'snapshot s2 of Calc', 'OLD TREE TWO', oldTurn);
+    await observation('c3', 'snapshot s3 of Calc', 'LATEST TREE', turn.id);
+    await append('user', [{ type: 'text', text: 'Continue' }], turn.id);
+
+    const built = await builder.build(session, turn);
+    const contents = built.messages.flatMap((message) =>
+      message.parts.filter((part) => part.type === 'tool_result').map((part) => part.content),
+    );
+    expect(contents).toEqual([
+      'snapshot s1 of Calc, superseded',
+      'snapshot s2 of Calc, superseded',
+      'LATEST TREE',
+    ]);
+
+    // The stored transcript stays complete.
+    const stored = await repos.messages.listBySession(session.id);
+    expect(JSON.stringify(stored)).toContain('OLD TREE ONE');
+    expect(JSON.stringify(stored)).toContain('OLD TREE TWO');
+  });
+});
