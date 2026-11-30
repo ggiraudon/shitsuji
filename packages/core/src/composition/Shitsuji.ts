@@ -3,13 +3,14 @@ import type { PluginManager } from '../application/PluginManager.js';
 import type { StartupRecovery } from '../application/StartupRecovery.js';
 import type { JobQueue } from '../ports/JobQueue.js';
 import type { RunningApi } from './apiServer.js';
-import { serializeError } from '../domain/errors.js';
+import { OutboundFileRefused, serializeError } from '../domain/errors.js';
 import { failureText } from '../application/runtime/failureText.js';
 import type { ChannelRegistry } from '../application/channels/ChannelRegistry.js';
 import { ChannelGateway } from '../application/channels/ChannelGateway.js';
 import type { PairingService } from '../application/channels/PairingService.js';
 import type { ChannelAdapter, OutboundIntent, OutboundPart } from '../ports/ChannelAdapter.js';
 import type { OutboundFile } from '../ports/Tool.js';
+import type { OutboundFileGuard } from '../ports/OutboundFileGuard.js';
 import type { ChannelBindingStore } from '../ports/ChannelBindingStore.js';
 import type { Clock } from '../ports/Clock.js';
 import type { EventBus } from '../ports/EventBus.js';
@@ -68,6 +69,8 @@ export interface ShitsujiParts {
   startApi?: () => Promise<RunningApi>;
   /** The desktop viewer's URL when the active sandbox has a desktop (S51); absent otherwise. */
   viewerUrl?: string;
+  /** Confirms a reply's file is inside the workspace or the handoff folder before it is sent (F06, #45). */
+  outboundFiles?: OutboundFileGuard;
   /** Run last on stop(), e.g. closing the database pool. */
   onStop?: readonly (() => Promise<void>)[];
 }
@@ -132,6 +135,8 @@ export class Shitsuji {
   private readonly startApi?: () => Promise<RunningApi>;
   /** Whether the active sandbox has the desktop viewer (S51). */
   private readonly viewerUrl?: string;
+  /** Checks every attached file is inside the workspace or the handoff folder (F06, #45). */
+  private readonly outboundFiles?: OutboundFileGuard;
   /** The running API, if any; `apiUrl` reads it and `stop` closes it first. */
   private api?: RunningApi;
   /** Only the adapters this process actually started, in start order; `stop` reverses it. */
@@ -174,6 +179,7 @@ export class Shitsuji {
     this.prepare = parts.prepare;
     this.startApi = parts.startApi;
     this.viewerUrl = parts.viewerUrl;
+    this.outboundFiles = parts.outboundFiles;
     this.bindings = parts.bindings;
     this.pairing = parts.pairing;
     this.repos = parts.repos;
@@ -430,9 +436,11 @@ export class Shitsuji {
   /**
    * The one delivery path: finds the started adapter by id, builds text and file parts (text first,
    * then each file with its caption), and awaits `channel.deliver`. An empty body (no text and no
-   * files) sends nothing. A receipt that says `delivered: false` is logged at `warn`; a thrown error
-   * is logged at `error`; neither is retried, because the turn has already ended and retrying would
-   * duplicate a message whose outcome the channel may not report.
+   * files) sends nothing. A file is only attached once the guard says it is inside the workspace or
+   * the handoff folder (F06, #45): one that is not is dropped, logged with its reason, and the rest of
+   * the reply still goes out. A receipt that says `delivered: false` is logged at `warn`; a thrown
+   * error is logged at `error`; neither is retried, because the turn has already ended and retrying
+   * would duplicate a message whose outcome the channel may not report.
    */
   private async deliverTo(
     channelId: string,
@@ -447,11 +455,21 @@ export class Shitsuji {
     const parts: OutboundPart[] = [];
     if (text) parts.push({ kind: 'text', markdown: text });
     for (const file of files) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await this.confinedBytes(file);
+      } catch (error) {
+        this.log.error('Refusing to send a file outside the workspace and handoff folders', {
+          fileName: file.name,
+          error: serializeError(error),
+        });
+        continue;
+      }
       parts.push({
         kind: 'file',
         fileRef: {
           name: file.name,
-          path: file.path,
+          bytes,
           ...(file.mediaType && { mediaType: file.mediaType }),
         },
         ...(file.caption && { caption: file.caption }),
@@ -469,6 +487,19 @@ export class Shitsuji {
     } catch (error) {
       this.log.error('Reply failed', { channel: channelId, error: serializeError(error) });
     }
+  }
+
+  /**
+   * The bytes of `file` a channel may send, or a throw naming why it may not leave core (#45). A
+   * tool result's `files` is outside input, so nothing is trusted by default: a process with no guard
+   * sends no file at all, rather than sending whatever a plugin or an MCP server named. The guard
+   * opens and reads the file once, so the channel never reads a path that could be swapped.
+   */
+  private async confinedBytes(file: OutboundFile): Promise<Uint8Array> {
+    if (!this.outboundFiles) {
+      throw new OutboundFileRefused(file.path, 'this process has no outbound file guard');
+    }
+    return (await this.outboundFiles.confine(file.path)).bytes;
   }
 }
 

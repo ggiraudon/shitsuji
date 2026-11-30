@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import type { Logger } from '../../ports/Logger.js';
 import type {
   ChannelCapabilities,
@@ -111,18 +110,18 @@ export class TelegramChannelAdapter extends BaseChannelAdapter {
       first ??= messageId;
     }
     for (const part of files) {
-      if (!part.fileRef.path) {
-        this.log.warn('A Telegram file has no local path; skipping it', {
+      const bytes = part.fileRef.bytes;
+      if (!bytes) {
+        this.log.warn('A Telegram file has no bytes; skipping it', {
           fileName: part.fileRef.name,
         });
         continue;
       }
       try {
-        const data = await fs.readFile(part.fileRef.path);
         const messageId = await this.transport.sendDocument(
           target.chatId,
           part.fileRef.name,
-          data,
+          bytes,
           part.caption,
         );
         first ??= messageId;

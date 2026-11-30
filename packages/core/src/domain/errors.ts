@@ -70,6 +70,23 @@ export class BudgetExceeded extends ShitsujiError {
 }
 
 /**
+ * A file a tool result named may not leave core: it is not inside the workspace or the handoff folder
+ * (F06, #45). Delivery drops that file, logs this and still sends the rest of the reply.
+ */
+export class OutboundFileRefused extends ShitsujiError {
+  /** The subclass name, as `Error.name` and `toJSON` report it. */
+  override readonly name = 'OutboundFileRefused';
+  constructor(
+    /** The path the tool result named, as it was given. */
+    readonly path: string,
+    /** Why it was refused, in words the log can show. */
+    reason: string,
+  ) {
+    super('outbound_file_refused', `Refusing to send ${path}: ${reason}`, { path });
+  }
+}
+
+/**
  * The workspace or desktop container could not be reached or answered in the expected shape. Thrown by
  * the sandbox drivers, `SandboxService` and the startup egress probe; a turn that hits it fails with
  * this message rather than pretending the action happened.
