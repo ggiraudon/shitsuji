@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { removeTempDir } from '../../../tempDir.js';
 import {
   WorkspaceEditTool,
   WorkspaceExecTool,
@@ -23,7 +24,11 @@ beforeEach(() => {
   base = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-ws-'));
   ws = new WorkspaceRoot(path.join(base, 'workspace'));
 });
-afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+afterEach(() => removeTempDir(base));
+
+// These tests spawn real processes and measure a timeout; on a loaded Windows machine the kill and
+// the close event can take longer than the 5 s default (#128).
+vi.setConfig({ testTimeout: 20_000 });
 
 const ctx = (signal = new AbortController().signal): ToolContext => {
   const s = testServices();
