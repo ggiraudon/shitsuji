@@ -532,13 +532,21 @@ export interface BrowserCapability {
   open(sessionId: SessionId, opts?: { profile?: string }): Promise<BrowserSession>;
 }
 
-/** One session's browser: navigation, lifecycle and the screenshot route (S57). */
+/** One session's browser: navigation, reading, the screenshot and closing (S57, S58). */
 export interface BrowserSession {
   /** Navigates and returns the new URL, title and revision. */
   navigate(
     url: string,
     opts?: { waitUntil?: 'load' | 'domcontentloaded' },
   ): Promise<BrowserPageState>;
+  /** The page as a budgeted snapshot with refs; a later page names its offset and snapshot id. */
+  snapshot(opts?: { offset?: number; snapshot?: string }): Promise<BrowserPageSnapshot>;
+  /** Visible main-content text, budgeted and paged, with no refs and no tree. */
+  read(opts?: { offset?: number }): Promise<BrowserPageText>;
+  /** Answers a name/role question from the current snapshot, or a fresh one. */
+  find(query: BrowserFindQuery): Promise<BrowserFindResult>;
+  /** Goes back one history entry; `wentBack` is false when there was none. */
+  back(): Promise<BrowserBackState>;
   /** A PNG of the page viewport, scaled to fit the model, with a hash of its bytes. */
   screenshot(opts?: { scale?: number }): Promise<BrowserImage>;
   /** Closes this session's context. */
@@ -551,8 +559,72 @@ export interface BrowserPageState {
   url: string;
   /** The document title. */
   title: string;
-  /** The page revision; refs will be bound to it in S58. */
+  /** The page revision; a snapshot's refs are bound to it. */
   revision: number;
+}
+
+/** One page of a budgeted snapshot (S58). */
+export interface BrowserPageSnapshot extends BrowserPageState {
+  /** The registered snapshot id, `s12`; refs are only valid for it. */
+  snapshot: string;
+  /** One line per element or text node, viewport elements first, with `@eN` refs. */
+  lines: readonly string[];
+  /** Every line in the snapshot, before the budget. */
+  total: number;
+  /** How many lines are interactive elements with a ref. */
+  interactive: number;
+  /** The first line this page shows. */
+  offset: number;
+  /** Where the next page starts; absent at the end. */
+  nextOffset?: number;
+  /** True when more lines remain. */
+  truncated: boolean;
+}
+
+/** Visible main-content text, with no tree and no refs (S58). */
+export interface BrowserPageText {
+  /** The current URL. */
+  url: string;
+  /** The document title. */
+  title: string;
+  /** The visible text of this page. */
+  text: string;
+  /** The text's length before the budget. */
+  total: number;
+  /** The first character this page shows. */
+  offset: number;
+  /** The character offset for the next page; absent at the end. */
+  nextOffset?: number;
+  /** True when more text remains. */
+  truncated: boolean;
+}
+
+/** A name/role question for `browser.find` (S58). */
+export interface BrowserFindQuery {
+  /** A substring of the accessible name. */
+  name?: string;
+  /** A substring of the role, e.g. `button` or `link`. */
+  role?: string;
+  /** Match the whole name and role instead of a substring. */
+  exact?: boolean;
+}
+
+/** The matching elements, with the snapshot their refs belong to (S58). */
+export interface BrowserFindResult extends BrowserPageState {
+  /** The snapshot the matches' refs belong to. */
+  snapshot: string;
+  /** The matching lines, each with a ref when the element is interactive. */
+  lines: readonly string[];
+  /** How many elements matched, before the budget. */
+  total: number;
+  /** True when more matches remain. */
+  truncated: boolean;
+}
+
+/** The page state after `back`; `wentBack` is false when there was no history. */
+export interface BrowserBackState extends BrowserPageState {
+  /** True when the browser moved to the previous page. */
+  wentBack: boolean;
 }
 
 /** A page screenshot with the frame hash a duplicate check needs. */

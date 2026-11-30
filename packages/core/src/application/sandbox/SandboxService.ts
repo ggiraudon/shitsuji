@@ -21,6 +21,7 @@ import type { Tool, ToolImage } from '../../ports/Tool.js';
 import type { EgressProbe } from './EgressProbe.js';
 import { workspaceTools, type ExecOptions } from './tools/index.js';
 import { asUntrustedTool } from './tools/untrusted.js';
+import { browserTools } from '../browser/BrowserTools.js';
 import { computerActTools } from '../desktop/ComputerActTool.js';
 import { desktopA11yTools } from '../desktop/DesktopA11yTools.js';
 import { takeControlTools } from '../desktop/TakeControlTool.js';
@@ -172,6 +173,7 @@ export class SandboxService {
         ? desktopA11yTools(sandbox.desktop, () => this.ownerControl)
         : []),
       ...(sandbox.desktop && this.takeControl ? takeControlTools(this.takeControl) : []),
+      ...(sandbox.browser ? browserTools(sandbox.browser, sandbox.files) : []),
       ...(sandbox.browser && this.takeControl ? browserTakeoverTools(this.takeControl) : []),
       ...(sandbox.files && sandbox.desktop && this.deps.vision
         ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl)
