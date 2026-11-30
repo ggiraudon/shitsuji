@@ -41,6 +41,11 @@ export interface TrustBasis {
   kind: 'policy' | 'rule' | 'quote' | 'owner' | 'none';
   /** The rule's id, the quoted words or the policy line, when there is one to show. */
   detail?: string;
+  /**
+   * The owner's sentence the quote was cut from, so the receipt shows the context and the owner can
+   * see what allowed the action (#48). Only set with `kind: 'quote'`.
+   */
+  source?: string;
 }
 
 /** What the trust policy decided about one call (F11, S34). */

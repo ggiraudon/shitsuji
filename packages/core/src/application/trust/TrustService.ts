@@ -219,10 +219,11 @@ export class TrustService implements TrustPolicy {
       };
     }
 
-    if (judged.quote && this.verifier.verify(judged.quote, authority)) {
+    const checked = judged.quote ? this.verifier.check(judged.quote, authority) : undefined;
+    if (checked?.ok) {
       return {
         verdict: 'allow',
-        basis: { kind: 'quote', detail: judged.quote },
+        basis: { kind: 'quote', detail: checked.quote, source: checked.source },
         actionHash: request.hash,
       };
     }
@@ -237,8 +238,8 @@ export class TrustService implements TrustPolicy {
     return {
       verdict: 'ask',
       basis: none,
-      reason: judged.quote
-        ? "The quote the trust judgement allowed with is not the owner's words, so the owner is asked."
+      reason: checked
+        ? checked.message
         : "The trust judgement allowed the action without the owner's words, so the owner is asked.",
       actionHash: request.hash,
     };
