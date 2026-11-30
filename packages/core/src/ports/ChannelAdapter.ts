@@ -49,12 +49,10 @@ export interface FileRef {
   /** The file name the owner sees, including its extension. */
   name: string;
   /**
-   * The bytes read from the checked file before delivery; a channel sends these and never reads the
+   * The bytes read from the checked file before delivery; a channel sends these and never reads a
    * path again, so swapping the file after the check cannot redirect it (#45).
    */
   bytes?: Uint8Array;
-  /** Absolute path on the core machine, for adapters that stage a file themselves (F08, S41). */
-  path?: string;
   /** MIME type, when known; channels that care use it to pick photo or document. */
   mediaType?: string;
 }
