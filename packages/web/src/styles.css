@@ -184,3 +184,128 @@ button.secondary:hover:not(:disabled) {
     padding: 24px;
   }
 }
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.brand {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.tabs a {
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.tabs a.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button.signout {
+  width: auto;
+  padding: 8px 12px;
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text);
+}
+
+button.signout:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+.content {
+  display: grid;
+  flex: 1;
+  width: min(100%, 960px);
+  margin: 0 auto;
+  padding: 24px;
+  align-content: start;
+}
+
+.card.placeholder {
+  width: min(100%, 640px);
+}
+
+.shell-error {
+  width: min(100% - 40px, 960px);
+  margin: 16px auto 0;
+}
+
+code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+/* The tab bar moves to the bottom on a phone (S63), leaving room under the content. */
+@media (max-width: 640px) {
+  .shell {
+    padding-bottom: 64px;
+  }
+
+  .topbar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    gap: 8px;
+    padding: 6px 8px;
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+  }
+
+  .brand {
+    display: none;
+  }
+
+  .tabs {
+    flex: 1;
+    justify-content: space-around;
+    margin: 0;
+  }
+
+  .tabs a {
+    flex: 1;
+    padding: 10px 8px;
+    text-align: center;
+  }
+
+  button.signout {
+    padding: 8px;
+    font-size: 0.85rem;
+  }
+
+  .content {
+    padding: 16px;
+  }
+}

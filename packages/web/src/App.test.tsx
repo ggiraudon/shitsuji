@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
@@ -14,36 +15,54 @@ function mockFetch(): ReturnType<typeof vi.fn> {
   return fetchMock;
 }
 
+/** The app uses routes, so every render gets a router; tests can start on a bookmarked tab. */
+function renderApp(entries: string[] = ['/']) {
+  return render(
+    <MemoryRouter initialEntries={entries}>
+      <App />
+    </MemoryRouter>,
+  );
+}
+
+async function signIn(key = 'the-owner-key') {
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText('Owner key'), key);
+  await user.click(screen.getByRole('button', { name: 'Sign in' }));
+  return user;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('sign in', () => {
   it('shows an error and keeps the form for a wrong key', async () => {
-    const user = userEvent.setup();
     const fetchMock = mockFetch();
     fetchMock.mockResolvedValueOnce(response(401));
-    render(<App />);
+    renderApp();
 
+    const user = userEvent.setup();
     await user.type(screen.getByLabelText('Owner key'), 'not-the-key');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/not accepted/i);
     expect(screen.getByLabelText('Owner key')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Signed in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Chat' })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('sends the key as JSON and reaches the signed-in placeholder', async () => {
-    const user = userEvent.setup();
+  it('sends the key as JSON and reaches the app shell', async () => {
     const fetchMock = mockFetch();
     fetchMock.mockResolvedValueOnce(response(204));
-    render(<App />);
+    renderApp();
 
-    await user.type(screen.getByLabelText('Owner key'), 'the-owner-key');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await signIn();
 
-    expect(await screen.findByRole('heading', { name: 'Signed in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav).toHaveTextContent('Chat');
+    expect(nav).toHaveTextContent('Computer');
+    expect(nav).toHaveTextContent('Usage');
     expect(fetchMock).toHaveBeenCalledWith('/api/sign-in', {
       method: 'POST',
       credentials: 'same-origin',
@@ -53,31 +72,30 @@ describe('sign in', () => {
   });
 
   it('disables the button while the request is in flight', async () => {
-    const user = userEvent.setup();
     let settle: (result: Response) => void = () => undefined;
     const pending = new Promise<Response>((resolve) => {
       settle = resolve;
     });
-    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pending));
-    render(<App />);
+    const fetchMock = mockFetch();
+    fetchMock.mockReturnValueOnce(pending);
+    renderApp();
 
+    const user = userEvent.setup();
     await user.type(screen.getByLabelText('Owner key'), 'the-owner-key');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
-
     settle(response(204));
-    expect(await screen.findByRole('heading', { name: 'Signed in' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chat' })).toBeInTheDocument();
   });
 
-  it('signs out and returns to the form', async () => {
-    const user = userEvent.setup();
+  it('signs out from the shell and returns to the form', async () => {
     const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(204)).mockResolvedValueOnce(response(204));
-    render(<App />);
+    fetchMock.mockResolvedValueOnce(response(204));
+    renderApp();
+    const user = await signIn();
 
-    await user.type(screen.getByLabelText('Owner key'), 'the-owner-key');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    fetchMock.mockResolvedValueOnce(response(204));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
 
     expect(await screen.findByLabelText('Owner key')).toBeInTheDocument();
@@ -85,5 +103,36 @@ describe('sign in', () => {
       method: 'POST',
       credentials: 'same-origin',
     });
+  });
+});
+
+describe('app shell', () => {
+  it('opens the Chat, Computer and Usage tabs at their own addresses', async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockResolvedValueOnce(response(204));
+    renderApp();
+    const user = await signIn();
+    await screen.findByRole('heading', { name: 'Chat' });
+
+    await user.click(screen.getByRole('link', { name: 'Computer' }));
+    expect(screen.getByRole('heading', { name: 'Computer' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Computer' })).toHaveClass('active');
+
+    await user.click(screen.getByRole('link', { name: 'Usage' }));
+    expect(screen.getByRole('heading', { name: 'Usage' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: 'Chat' }));
+    expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it('keeps a bookmarked tab through sign-in', async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockResolvedValueOnce(response(204));
+    renderApp(['/usage']);
+
+    await signIn();
+
+    expect(await screen.findByRole('heading', { name: 'Usage' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Chat' })).not.toBeInTheDocument();
   });
 });
