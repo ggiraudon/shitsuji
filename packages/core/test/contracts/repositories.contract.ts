@@ -338,15 +338,17 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       expect(await repos.usage.listSince(owner, at(72))).toHaveLength(1);
     });
 
-    it('stores a compaction summary and how much of the transcript it covers', async () => {
+    it('stores a compaction summary and the id of the last message it covers', async () => {
       const repos = await create();
       const { session } = await seed(repos);
-      expect((await repos.sessions.get(session.id))!.summaryCount).toBe(0);
-      await repos.sessions.setSummary(session.id, 'They discussed the budget.', 12);
+      expect((await repos.sessions.get(session.id))!.summaryMessageId).toBeUndefined();
+      const last = message(session, 'The budget.', 2);
+      await repos.messages.append(last);
+      await repos.sessions.setSummary(session.id, 'They discussed the budget.', last.id);
       const loaded = (await repos.sessions.get(session.id))!;
       expect(loaded.summary).toBe('They discussed the budget.');
-      expect(loaded.summaryCount).toBe(12);
-      await expect(repos.sessions.setSummary(asId('missing'), 'x', 1)).rejects.toThrow();
+      expect(loaded.summaryMessageId).toBe(last.id);
+      await expect(repos.sessions.setSummary(asId('missing'), 'x', last.id)).rejects.toThrow();
     });
 
     it('stores SOUL fragments and numbered revisions', async () => {
