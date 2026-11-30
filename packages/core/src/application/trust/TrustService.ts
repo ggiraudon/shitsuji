@@ -223,7 +223,7 @@ export class TrustService implements TrustPolicy {
     if (checked?.ok) {
       return {
         verdict: 'allow',
-        basis: { kind: 'quote', detail: checked.quote },
+        basis: { kind: 'quote', detail: checked.quote, source: checked.source },
         actionHash: request.hash,
       };
     }

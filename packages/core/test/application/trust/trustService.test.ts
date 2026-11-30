@@ -99,7 +99,11 @@ describe('TrustService (S35, F11)', () => {
 
     expect(decision).toMatchObject({
       verdict: 'allow',
-      basis: { kind: 'quote', detail: 'Email Anna the quarterly report' },
+      basis: {
+        kind: 'quote',
+        detail: 'Email Anna the quarterly report',
+        source: 'Email Anna the quarterly report, please.',
+      },
     });
     expect(JSON.stringify(provider.requests[0]!.messages)).toContain(
       'Email Anna the quarterly report',
