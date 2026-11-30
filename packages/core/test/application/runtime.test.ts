@@ -10,6 +10,7 @@ import { ToolCatalog } from '../../src/application/tools/ToolCatalog.js';
 import { ToolPipeline } from '../../src/application/tools/ToolPipeline.js';
 import { asId, type OwnerId, type ToolCallId } from '../../src/domain/model/ids.js';
 import { textOf } from '../../src/domain/model/Message.js';
+import type { ShitsujiEvents } from '../../src/ports/EventBus.js';
 import type {
   ModelProvider,
   ModelRequest,
@@ -232,6 +233,39 @@ describe('runtime: intake, scheduling and streaming (S20, S21)', () => {
     ]);
     await agent.send('go');
     expect(events.filter((e) => e.startsWith('tool.'))).toEqual(['tool.started', 'tool.finished']);
+  });
+
+  it('carries the turn id on every tool event, success or failure (bug #127)', async () => {
+    const { agent, services } = await setup([
+      { tool: { name: 'test.file' } },
+      { text: 'Attached.' },
+      { tool: { name: 'test.fail' } },
+      { text: 'It failed.' },
+    ]);
+    // Typed through the event map, so a payload type that dropped `turnId` no longer compiles.
+    const seen: { type: string; turnId: string; sessionId: string }[] = [];
+    services.events.subscribePattern('tool.*', (payload, event) => {
+      const p = payload as ShitsujiEvents['tool.called' | 'tool.result' | 'tool.error'];
+      seen.push({ type: event.type, turnId: p.turnId, sessionId: p.sessionId });
+    });
+
+    const attached = await agent.send('attach the report');
+    const failed = await agent.send('run the failing tool');
+
+    expect(seen.map((e) => e.type)).toEqual([
+      'tool.started',
+      'tool.called',
+      'tool.finished',
+      'tool.result',
+      'tool.started',
+      'tool.called',
+      'tool.finished',
+      'tool.error',
+    ]);
+    expect(attached.turnId).not.toBe(failed.turnId);
+    expect(seen.slice(0, 4).map((e) => e.turnId)).toEqual(Array(4).fill(attached.turnId));
+    expect(seen.slice(4).map((e) => e.turnId)).toEqual(Array(4).fill(failed.turnId));
+    expect(seen.every((e) => e.sessionId === attached.sessionId)).toBe(true);
   });
 
   it('publishes the files a tool attached on turn.status: succeeded (S33)', async () => {
