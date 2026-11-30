@@ -8,15 +8,6 @@ import type { SessionId, ThreadId } from './ids.js';
  */
 export type SessionKind = 'chat' | 'task' | 'helper' | 'schedule' | 'observer';
 
-/** The same kinds as a runtime list, so code can iterate them; keep it in step with {@link SessionKind}. */
-export const SESSION_KINDS: readonly SessionKind[] = [
-  'chat',
-  'task',
-  'helper',
-  'schedule',
-  'observer',
-];
-
 /**
  * One line of work inside a thread: the main chat, a background task, a scheduled run… A session runs
  * one turn at a time; sessions run in parallel. Its messages are stored separately, so a `/new`

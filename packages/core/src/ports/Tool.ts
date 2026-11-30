@@ -18,16 +18,6 @@ export type ToolEffect =
   | 'external' // acts on the outside world (send an email, post, submit a form)
   | 'payment'; // spends money
 
-/** The effects as a runtime list, so code can iterate them; keep it in step with {@link ToolEffect}. */
-export const TOOL_EFFECTS: readonly ToolEffect[] = [
-  'read',
-  'compute',
-  'write_local',
-  'write_self',
-  'external',
-  'payment',
-];
-
 /**
  * Where the tool runs. `core` is this process, `workspace` is the agent's sandbox, `desktop` is the GUI
  * in that sandbox and `mcp` an MCP server; the last two are declared for F10 and MCP tools, which do
