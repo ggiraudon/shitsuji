@@ -8,6 +8,7 @@ import { MemoryLogger } from '../../src/adapters/logging/loggers.js';
 import { ShitsujiSandboxDriver } from '../../src/adapters/sandbox/shitsuji/ShitsujiSandboxDriver.js';
 import { asId, type OwnerId } from '../../src/domain/model/ids.js';
 import { describeSandboxContract } from '../contracts/sandbox.contract.js';
+import { testLabelFlags } from './testResources.js';
 
 /**
  * The shitsuji driver against the real sandbox and egress-proxy images (F08, S48): the contract
@@ -258,8 +259,8 @@ async function start(): Promise<Containers> {
 
   const network = `shitsuji-s48-${randomBytes(4).toString('hex')}`;
   const ctl = `${network}-ctl`;
-  docker(['network', 'create', '--internal', network]);
-  docker(['network', 'create', ctl]);
+  docker(['network', 'create', ...testLabelFlags(), '--internal', network]);
+  docker(['network', 'create', ...testLabelFlags(), ctl]);
   const suffix = randomBytes(4).toString('hex');
   const proxy = `shitsuji-egress-${suffix}`;
   const sandbox = `shitsuji-sandbox-${suffix}`;
@@ -275,6 +276,11 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       proxy,
+      ...testLabelFlags(),
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--network',
       network,
       '--network-alias',
@@ -311,14 +317,19 @@ async function start(): Promise<Containers> {
 
     // Both folders are volumes: the sandbox entrypoint owns them as uid 1000, which the CI runner
     // (uid 1001) cannot delete from the host. With volumes, teardown is a daemon-side volume rm.
-    docker(['volume', 'create', workspaceVolume]);
-    docker(['volume', 'create', handoffVolume]);
-    docker(['volume', 'create', homeVolume]);
+    docker(['volume', 'create', ...testLabelFlags(), workspaceVolume]);
+    docker(['volume', 'create', ...testLabelFlags(), handoffVolume]);
+    docker(['volume', 'create', ...testLabelFlags(), homeVolume]);
     // An existing stack's workspace: files core wrote earlier, owned by core (uid 1000) with
     // ordinary modes. The entrypoint must keep them and repair the group write for the daemon.
     docker([
       'run',
       '--rm',
+      ...testLabelFlags(),
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '0:0',
       '--entrypoint',
@@ -333,10 +344,15 @@ async function start(): Promise<Containers> {
     ]);
     // The production path: core writes a token into the secret volume, whose directory is
     // root:1002 0770; commands (uid/gid 1000) cannot traverse it.
-    docker(['volume', 'create', secretVolume]);
+    docker(['volume', 'create', ...testLabelFlags(), secretVolume]);
     docker([
       'run',
       '--rm',
+      ...testLabelFlags(),
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '0:0',
       '--cap-drop',
@@ -356,6 +372,11 @@ async function start(): Promise<Containers> {
     docker([
       'run',
       '--rm',
+      ...testLabelFlags(),
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--user',
       '1000:1000',
       '--group-add',
@@ -374,6 +395,11 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       sandbox,
+      ...testLabelFlags(),
+      '--memory',
+      '2g',
+      '--memory-swap',
+      '2g',
       '--init',
       '--pids-limit',
       '512',
@@ -424,6 +450,11 @@ async function start(): Promise<Containers> {
       '-d',
       '--name',
       gateway,
+      ...testLabelFlags(),
+      '--memory',
+      '256m',
+      '--memory-swap',
+      '256m',
       '--network',
       ctl,
       '--cap-drop',

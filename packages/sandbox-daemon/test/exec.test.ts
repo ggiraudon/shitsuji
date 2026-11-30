@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExecEvent } from '@shitsuji/sandbox-protocol';
 import { ExecSupervisor, setprivCommand } from '../src/exec.js';
 import { SandboxPaths } from '../src/paths.js';
+import { removeTempDir } from './tempDir.js';
 
 let base: string;
 let supervisor: ExecSupervisor;
@@ -32,7 +33,11 @@ beforeEach(async () => {
   });
 });
 
-afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+afterEach(() => removeTempDir(base));
+
+// Several tests spawn a process and measure its timeout; a loaded Windows machine can take longer
+// than the 5 s default to kill it and deliver the exit event (#128).
+vi.setConfig({ testTimeout: 20_000 });
 
 const run = async (
   request: Parameters<ExecSupervisor['run']>[0],
