@@ -15,7 +15,12 @@ import { defaultMiddlewares } from '../../src/application/tools/middlewares.js';
 import { ToolCatalog } from '../../src/application/tools/ToolCatalog.js';
 import { ToolPipeline } from '../../src/application/tools/ToolPipeline.js';
 import { BudgetExceeded } from '../../src/domain/errors.js';
-import { asId, type OwnerId, type SessionId } from '../../src/domain/model/ids.js';
+import {
+  asId,
+  type OwnerId,
+  type SessionId,
+  type ToolCallId,
+} from '../../src/domain/model/ids.js';
 import { textOf } from '../../src/domain/model/Message.js';
 import { Money } from '../../src/domain/model/Money.js';
 import type {
@@ -174,6 +179,50 @@ describe('estimateRequestCost (S27)', () => {
 
     // 600 characters at 3 per token = 200 input tokens at $1/M, plus 50 output at $2/M.
     expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(300);
+  });
+
+  it('counts every image part at the per-image token allowance', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'user',
+          parts: [
+            { type: 'text', text: 'x'.repeat(30) },
+            { type: 'image', mediaType: 'image/png', data: 'aGVsbG8=' },
+            { type: 'image', mediaType: 'image/png', url: 'https://example.test/two.png' },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // 30 characters at 3 per token = 10 input tokens, plus two images at 1,600 tokens each.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(3210);
+  });
+
+  it('counts images carried by a tool result', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      messages: [
+        {
+          role: 'tool',
+          parts: [
+            {
+              type: 'tool_result',
+              toolCallId: asId<ToolCallId>('c1'),
+              content: 'Screenshot taken.',
+              isError: false,
+              images: [{ mediaType: 'image/png', ref: 'sessions/s/images/shot.png' }],
+            },
+          ],
+        },
+      ],
+      maxOutputTokens: 0,
+    };
+
+    // 17 characters at 3 per token = 6 input tokens, plus one image at 1,600 tokens.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(1606);
   });
 
   it('is unknown without a price or a catalogue entry', () => {

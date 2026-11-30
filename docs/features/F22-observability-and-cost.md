@@ -70,7 +70,8 @@ DeepSeek is cheap, so defaults can be low; they are settings, not constants.
 How a request is checked (S27):
 
 - Before each model request, `BudgetService` reserves a conservative maximum: every character of the
-  prompt and tool schemas at three characters per token, plus the output the request allows, priced
+  prompt and tool schemas at three characters per token, each image at 1,600 tokens (pixels, not the
+  base64 payload, and above our 1,280 px screenshot cap), plus the output the request allows, priced
   from `models.catalog`.
 - The store checks and inserts the hold atomically, under the owner's row lock, so parallel requests
   (and two cores) cannot overspend. The usage row replaces the hold when the request ends; a failed or
