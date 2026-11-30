@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
+import { z } from 'zod/v4';
 import type { UpgradeWebSocket } from 'hono/ws';
 import type { Agent } from '../../application/Agent.js';
 import type { SoulService } from '../../application/soul/SoulService.js';
@@ -89,6 +90,11 @@ export interface ApiDeps {
 }
 
 const TICKET_TTL_MS = 30_000;
+
+/** GET /api/activity's query: how many receipts at most, 1 to 500, 100 when omitted (F22). */
+const activityQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
 
 /**
  * The HTTP API (Hono): REST for reads and commands, one WebSocket for live events. Every route except
@@ -258,13 +264,19 @@ export function createApi(deps: ApiDeps): Hono {
   });
 
   app.get('/api/activity', async (c) => {
+    const parsed = activityQuery.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json(
+        { error: 'Invalid query', issues: parsed.error.issues.map((i) => i.message) },
+        400,
+      );
+    }
     const since = new Date(c.req.query('since') ?? deps.clock.now().getTime() - 7 * 24 * 3600_000);
     if (Number.isNaN(since.getTime())) return c.json({ error: 'since must be an ISO date' }, 400);
-    const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 500);
     const events = await deps.repos.turnEvents.listRecent(deps.ownerId, {
       kinds: ['tool_end'],
       since,
-      limit,
+      limit: parsed.data.limit,
     });
     return c.json({
       since: since.toISOString(),
