@@ -832,11 +832,15 @@ describe('desktop Calc end to end (S56)', () => {
         ['A1', '42'],
         ['B1', '7'],
       ] as const) {
-        const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
-        await desktop.actOnElement(
-          { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
-          signal,
-        );
+        // The frame re-lays out after the Tip dialog closes, so a cell ref can go stale between the
+        // find and the click; take the cell again rather than fail (#170).
+        await retryOnStale(async () => {
+          const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
+          await desktop.actOnElement(
+            { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
+            signal,
+          );
+        });
         await desktop.act({ kind: 'type', text: value }, signal);
         await desktop.act({ kind: 'key', key: 'Return' }, signal);
       }
@@ -844,11 +848,13 @@ describe('desktop Calc end to end (S56)', () => {
       // Accented text cannot go through xdotool; it is pasted, and the clipboard must come back.
       const clipboard = await desktop.readClipboard(signal);
       await desktop.writeClipboard('keep me', signal);
-      const accented = await findOne('Calc', { name: 'C1' }, (node) => node.name === 'C1');
-      await desktop.actOnElement(
-        { snapshot: accented.tree.snapshot, ref: accented.ref, action: 'click' },
-        signal,
-      );
+      await retryOnStale(async () => {
+        const accented = await findOne('Calc', { name: 'C1' }, (node) => node.name === 'C1');
+        await desktop.actOnElement(
+          { snapshot: accented.tree.snapshot, ref: accented.ref, action: 'click' },
+          signal,
+        );
+      });
       await desktop.act({ kind: 'type', text: 'éçü' }, signal);
       await desktop.act({ kind: 'key', key: 'Return' }, signal);
       await waitFor(
