@@ -1,6 +1,17 @@
 import { spawn } from 'node:child_process';
 import type { ExecEvent, ExecRequest, SandboxExec } from '../../../ports/SandboxDriver.js';
 
+/** What the host exec needs from its owner: the timeout cap and the PATH its children start with. */
+export interface HostExecOptions {
+  /** The longest timeout a command may ask for; the tool caps its request to it. */
+  maxTimeoutMs: number;
+  /**
+   * The PATH every child gets. Composition reads the host's and passes it in, so this adapter never
+   * copies the host environment (F01) and the sandbox inherits nothing else (F08, #24).
+   */
+  childPath: string;
+}
+
 /**
  * The host driver's exec: a child process of `core`, with a timeout, a kill on Stop, and no shell.
  * Until the `shitsuji` driver lands this is the core process's own machine (decision Q1); the
@@ -8,9 +19,11 @@ import type { ExecEvent, ExecRequest, SandboxExec } from '../../../ports/Sandbox
  */
 export class HostExec implements SandboxExec {
   readonly maxTimeoutMs: number;
+  private readonly childPath: string;
 
-  constructor(options: { maxTimeoutMs: number }) {
+  constructor(options: HostExecOptions) {
     this.maxTimeoutMs = options.maxTimeoutMs;
+    this.childPath = options.childPath;
   }
 
   async *run(request: ExecRequest, signal?: AbortSignal): AsyncIterable<ExecEvent> {
@@ -22,7 +35,7 @@ export class HostExec implements SandboxExec {
       timeout: request.timeoutMs,
       killSignal: 'SIGKILL',
       env: {
-        PATH: process.env.PATH ?? '',
+        PATH: this.childPath,
         HOME: request.cwd,
         LANG: 'C.UTF-8',
         ...request.env,

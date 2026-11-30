@@ -158,7 +158,10 @@ snapshot s12 — 24 interactive elements, showing 1–24, next offset 24
 - text "Total: €42.00"
 ```
 
-Built from Playwright's accessibility tree (`ariaSnapshot`) plus our own ref mapping. Known secrets are
+Built from raw CDP: `Accessibility.getFullAXTree` for the nodes and `DOMSnapshot.captureSnapshot` for
+their boxes. That is what the refs need — a ref is the element's `backendNodeId`, bound to the page
+revision — and the viewport-first ordering needs the boxes, which Playwright's `ariaSnapshot` text does
+not expose. Known secrets are
 replaced by `•••` ([F12](F12-secrets-vault.md)). The whole snapshot is **untrusted data**.
 
 **Budget and order.** One snapshot call sends at most 24,000 characters (about 6k tokens), in this order: the

@@ -170,9 +170,18 @@ const fakeBrowser = (): BrowserCapability => ({
       scale: 2 / 3,
       frameHash: 'a'.repeat(64),
     }),
+    snapshot: unused,
+    read: unused,
+    find: unused,
+    back: unused,
     close: async () => undefined,
   }),
 });
+
+/** A browser method the registration tests never call. */
+async function unused(): Promise<never> {
+  throw new Error('not used by the registration tests');
+}
 
 describe('SandboxService (F08, S40)', () => {
   it('registers the file tools, and no exec, for a driver without exec', async () => {
@@ -296,6 +305,50 @@ describe('SandboxService (F08, S40)', () => {
       extraTools: () => [fakeTool('fake.hello'), fakeTool('fake.hello')],
     };
     await expect(service(twice).start()).rejects.toThrow(/twice/);
+  });
+
+  it('registers the browser reading tools only when the driver advertises a browser (S58)', async () => {
+    const browser = {
+      cdp: true,
+      open: async () => {
+        throw new Error('not used');
+      },
+    } as BrowserCapability;
+    const withBrowser = service(
+      driver(
+        {
+          files: { roots: ['/workspace'] },
+          browser: { cdp: true, persistentProfiles: true },
+          egress: { lanBlocked: false, credentialSwap: false },
+        },
+        { files: fakeFiles(), browser },
+      ),
+    );
+    await withBrowser.start();
+    expect(names(withBrowser)).toEqual(
+      expect.arrayContaining([
+        'browser.open',
+        'browser.navigate',
+        'browser.snapshot',
+        'browser.read',
+        'browser.find',
+        'browser.screenshot',
+        'browser.back',
+      ]),
+    );
+    for (const tool of withBrowser.tools().filter((entry) => entry.name.startsWith('browser.'))) {
+      expect(tool.effect).toBe('read');
+      expect(tool.untrustedOutput).toBe(true);
+    }
+
+    const withoutBrowser = service(
+      driver({
+        files: { roots: ['/workspace'] },
+        egress: { lanBlocked: false, credentialSwap: false },
+      }),
+    );
+    await withoutBrowser.start();
+    expect(names(withoutBrowser).filter((name) => name.startsWith('browser.'))).toEqual([]);
   });
 
   it('names a handoff attachment the way the active driver does (#100)', async () => {
