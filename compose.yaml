@@ -224,6 +224,8 @@ services:
         target: /run/sandbox-seed
         read_only: true
       - sandbox-home:/home/agent
+      # One Chromium profile per session, uid 1001 mode 0700 (F09, S57). Commands cannot read it.
+      - browser-profiles:/data/browser-profiles
     networks: [sandbox]
     environment:
       SANDBOX_TOKEN_SEED: /run/sandbox-seed/token
@@ -368,5 +370,7 @@ volumes:
   sandbox-secret:
   # pip/npm installs and, later, browser profiles for commands (F08, S48).
   sandbox-home:
+  # Chromium's user-data directories, one per session; uid 1001 0700 (F09, S57).
+  browser-profiles:
   # OpenSandbox's SQLite store for the spike; separate from the stack's data.
   opensandbox-data:

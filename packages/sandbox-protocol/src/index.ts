@@ -629,6 +629,104 @@ export const healthReplySchema = z
   .strict();
 export type HealthReply = z.infer<typeof healthReplySchema>;
 
+// ---- browser (S57) -----------------------------------------------------------------------------
+
+/** The longest page URL the daemon accepts; a data: URL for a fixture fits easily. */
+export const BROWSER_MAX_URL_LENGTH = 8_192;
+
+const browserUrlSchema = z
+  .string()
+  .min(1)
+  .max(BROWSER_MAX_URL_LENGTH)
+  .refine((value) => {
+    if (value === 'about:blank') return true;
+    try {
+      // Only the web and an inert data: page (the integration fixture). file:, chrome:, view-source:
+      // and javascript: would read the daemon's files or run in the page's origin.
+      return ['http:', 'https:', 'data:'].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }, 'must be http, https, data or about:blank');
+
+const browserSessionIdSchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[a-zA-Z0-9._:-]+$/, 'has characters a session id cannot carry')
+  .refine((value) => value !== '.' && value !== '..', 'must name a session, not a folder');
+
+export const browserOpenRequestSchema = z
+  .object({
+    /** The core session that owns this context; the session id keys the daemon's registry. */
+    sessionId: browserSessionIdSchema,
+    /** A named persistent profile under the browser-profiles volume; defaults to the session id. */
+    profile: z
+      .string()
+      .regex(/^[a-zA-Z0-9._-]{1,64}$/)
+      .refine((value) => value !== '.' && value !== '..', 'must name a profile, not a folder')
+      .optional(),
+  })
+  .strict();
+
+export const browserPageStateSchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    /** Bumped on every navigation and reload; refs will be bound to it in S58. */
+    revision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BrowserPageState = z.infer<typeof browserPageStateSchema>;
+
+export const browserOpenReplySchema = browserPageStateSchema
+  .extend({
+    /** True when the context writes to a named profile directory on the volume. */
+    persistent: z.boolean(),
+  })
+  .strict();
+export type BrowserOpenReply = z.infer<typeof browserOpenReplySchema>;
+
+export const browserNavigateRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    url: browserUrlSchema,
+    waitUntil: z.enum(['load', 'domcontentloaded']).default('load'),
+  })
+  .strict();
+
+export const browserNavigateReplySchema = browserPageStateSchema;
+
+export const browserCloseRequestSchema = z.object({ sessionId: browserSessionIdSchema }).strict();
+
+export const browserCloseReplySchema = z.object({ closed: z.boolean() }).strict();
+
+export const browserScreenshotRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** 0.05..1; omitted means fit within DESKTOP_MAX_LONG_SIDE. */
+    scale: z.number().min(0.05).max(1).optional(),
+  })
+  .strict();
+
+export const browserScreenshotReplySchema = z
+  .object({
+    encoding: z.literal('base64'),
+    content: z.string(),
+    mediaType: z.literal('image/png'),
+    /** The returned PNG's size. */
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+    /** The page viewport before scaling. */
+    originalWidth: z.number().int().positive(),
+    originalHeight: z.number().int().positive(),
+    scale: z.number().positive().max(1),
+    /** SHA-256 of the PNG bytes; two identical frames share it. */
+    frameHash: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+export type BrowserScreenshotReply = z.infer<typeof browserScreenshotReplySchema>;
+
 export const capabilitiesReplySchema = z
   .object({
     version: z.number().int(),
@@ -641,6 +739,14 @@ export const capabilitiesReplySchema = z
         accessibility: z.boolean(),
         screenshots: z.boolean(),
         takeControl: z.boolean(),
+      })
+      .strict()
+      .optional(),
+    /** F09/S57: Playwright drives a Chromium over a pipe; there is no CDP TCP port. */
+    browser: z
+      .object({
+        cdp: z.boolean(),
+        persistentProfiles: z.boolean(),
       })
       .strict()
       .optional(),
@@ -682,4 +788,8 @@ export const SANDBOX_ROUTES = {
   desktopA11yFind: '/desktop/a11y/find',
   desktopA11yAct: '/desktop/a11y/act',
   desktopA11yStatus: '/desktop/a11y/status',
+  browserOpen: '/browser/open',
+  browserNavigate: '/browser/navigate',
+  browserClose: '/browser/close',
+  browserScreenshot: '/browser/screenshot',
 } as const;

@@ -33,6 +33,19 @@ commands in the sandbox can read neither cookies nor CDP.
 One **browser context per session** (chat, each task, each helper), so tasks do not fight over tabs. Named
 **profiles** (a persistent user-data directory per profile) hold cookies for sites you signed in to.
 
+**Capabilities.** Chromium is a child of `sandboxd`, which keeps ambient `setuid,setgid,setpcap,kill` so it
+can start commands as uid 1000. The image's `chromium-capped` wrapper re-execs Chromium as uid 1001 with the
+inheritable, ambient and bounding sets empty and `no-new-privs` set. That is why `--no-sandbox` is
+acceptable: the container has no capabilities, no setuid binaries and no-new-privs, so a renderer exploit
+has nothing to escalate with, and the integration test reads `/proc/<pid>/status` to assert `Cap*` is 0 and
+`NoNewPrivs` is 1. Chromium gets a minimal environment (display, home, runtime dir, tmp, PATH, LANG, the
+session bus), never all of `sandboxd`'s.
+
+**Navigation.** `navigate` accepts `http:`, `https:`, an inert `data:` page (used by the integration fixture)
+and `about:blank` only. `file:`, `chrome:`, `view-source:` and `javascript:` are refused, so the model cannot
+read `/run/sandbox/token` or another session's profile. A session id or profile name cannot be `.` or `..`,
+and the resolved profile path must stay under the profiles volume.
+
 ### Port
 
 ```ts

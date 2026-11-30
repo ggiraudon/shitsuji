@@ -1,4 +1,4 @@
-import type { OwnerId } from '../domain/model/ids.js';
+import type { OwnerId, SessionId } from '../domain/model/ids.js';
 import type { Tool } from './Tool.js';
 
 /**
@@ -524,8 +524,39 @@ export interface DesktopA11yStatus {
   missing: readonly string[];
 }
 
-/** F09; named now for the same reason. */
+/** F09: the browser a driver can open, one context per session (S57). */
 export interface BrowserCapability {
-  /** Exposes a CDP endpoint Playwright can attach to. */
+  /** True when Chromium is driven over a pipe; there is no CDP TCP port to connect to. */
   readonly cdp: boolean;
+  /** Opens (or returns) the session's context and page. */
+  open(sessionId: SessionId, opts?: { profile?: string }): Promise<BrowserSession>;
+}
+
+/** One session's browser: navigation, lifecycle and the screenshot route (S57). */
+export interface BrowserSession {
+  /** Navigates and returns the new URL, title and revision. */
+  navigate(
+    url: string,
+    opts?: { waitUntil?: 'load' | 'domcontentloaded' },
+  ): Promise<BrowserPageState>;
+  /** A PNG of the page viewport, scaled to fit the model, with a hash of its bytes. */
+  screenshot(opts?: { scale?: number }): Promise<BrowserImage>;
+  /** Closes this session's context. */
+  close(): Promise<void>;
+}
+
+/** What a navigation reports; the revision moves on every navigation or reload. */
+export interface BrowserPageState {
+  /** The current URL. */
+  url: string;
+  /** The document title. */
+  title: string;
+  /** The page revision; refs will be bound to it in S58. */
+  revision: number;
+}
+
+/** A page screenshot with the frame hash a duplicate check needs. */
+export interface BrowserImage extends DesktopImage {
+  /** SHA-256 of the PNG bytes; identical frames share it. */
+  frameHash: string;
 }

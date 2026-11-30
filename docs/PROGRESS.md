@@ -232,7 +232,12 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       control for sign-ins/CAPTCHAs, never type a secret the owner did not give. F10's acceptance
       criteria are ticked and the class map records the desktop classes. The live viewer run is the
       remaining manual check.)*
-- [ ] **S57** The browser in `sandboxd`
+- [x] **S57** The browser in `sandboxd`
+      *(Playwright launches Chromium on the display over a debugging pipe, one persistent context per
+      session under the `browser-profiles` volume (uid 1001, 0700), calls serialized with a 60 s deadline,
+      downloads in `/workspace/downloads`, and a raw CDP session for S58. `chromium-capped` drops all
+      capabilities and sets no-new-privs; navigation is limited to http/https/data/about:blank. The
+      integration test reads a fixture title and proves uid 1000 cannot read the profile or reach CDP.)*
 - [ ] **S58** Reading pages
 - [ ] **S59** Committing steps and the trust check
 - [ ] **S60** Browser takeover and profiles
