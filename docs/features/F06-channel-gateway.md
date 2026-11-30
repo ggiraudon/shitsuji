@@ -117,7 +117,11 @@ class ChannelGateway implements InboundSink {
   no voice-note answer (#44).
 - **Files back.** A tool result can carry `files` (the `workspace.send` tool does); the turn publishes them on
   `turn.status` and the reply reaches the channel as file parts, which Telegram sends as documents (the tool
-  refuses files above 48 MB, keeping under Telegram's 50 MB bot limit).
+  refuses files above 48 MB, keeping under Telegram's 50 MB bot limit). The paths in `data.files` are **not**
+  trusted: delivery attaches a file only when its real path is inside the workspace or `<dataDir>/handoff`,
+  and drops any other with a logged `outbound_file_refused` error while the rest of the reply still goes out.
+  A plugin, an MCP server or a tool the agent writes itself (F19–F21) therefore cannot send `.env`, the owner
+  key or any other file the core process can read (#45).
 
 S31 builds the first slice of this: `ChannelGateway`, channel bindings (with a per-chat session so `/new`
 works), `PairingService` (short-lived, single-use codes issued from `POST /api/pair` and shown by the TUI's
@@ -161,7 +165,9 @@ S37; speech-to-text for F23.
 | `channels/WebhookChannel.ts` | `adapters/channels/WebhookChannelAdapter.ts`: answers its POST with the reply now. Because the caller reads the answer, a POST needs the owner key (`Authorization: Bearer`, 401 without it) and the server listens on `127.0.0.1` unless `channels.webhook.host` is set ([#34](https://github.com/ggiraudon/shitsuji/issues/34)). Signed requests from other services and a real trigger for [F16](F16-scheduler-and-routines.md) come later |
 | `adapters/files/HandoffStore.ts` | New (S33): saves channel attachments in `<dataDir>/handoff` with a safe, unique name (T2) |
 | `adapters/tools/workspace.ts` | New `workspace.send` (S33, effect `external` since S41); `resolveRead` lets the read and list tools reach the handoff folder, and `WorkspaceRoot` gained read-only extra roots |
-| `ports/Tool.ts` | `OutboundFile` and `outboundFiles()` (S33): a tool result may name files for the reply |
+| `adapters/files/ConfinedOutboundFileGuard.ts` | New (#45): resolves the file and its roots with `realpath` and refuses a path outside them, or one that leaves them through a link; delivery drops that file and logs it |
+| `ports/OutboundFileGuard.ts` | New (#45): the check a file passes before a channel may read it |
+| `ports/Tool.ts` | `OutboundFile` and `outboundFiles()` (S33): a tool result may name files for the reply; their paths are checked at delivery (#45) |
 
 ## Acceptance criteria
 
@@ -171,6 +177,8 @@ S37; speech-to-text for F23.
   F07; the live phone check is in [10-live-checks.md](../10-live-checks.md).)*
 - A photo and a document the owner sends reach the agent in `<dataDir>/handoff`; a voice note is kept and answered
   "I can't listen to voice notes yet." *(S33)*
+- A file a tool result names outside the workspace and the handoff folder is not attached; the reply's text
+  still arrives and the refusal is logged. *(#45)*
 - A message from an unpaired Telegram chat starts no turn.
 - Adding a new channel needs one adapter class and a plugin manifest, no change to the core.
 

@@ -58,6 +58,20 @@ class MailTool extends BaseTool<z.ZodObject<{ to: z.ZodString }>> {
   }
 }
 
+/**
+ * What a tool result asks to attach. It is plugin-provided, so it stands in for any tool that names a
+ * file the core process can read (#45).
+ */
+class AttachTool extends BaseTool<z.ZodObject<{ file: z.ZodString }>> {
+  readonly name = 'test.attach';
+  readonly description = 'Attaches a file to the reply';
+  readonly input = z.object({ file: z.string() });
+  readonly effect = 'write_local' as const;
+  async run({ file }: { file: string }): Promise<ToolOutput> {
+    return { content: 'Attached.', data: { files: [{ path: file, name: 'owner.key' }] } };
+  }
+}
+
 const config = (extra: Record<string, unknown> = {}) =>
   shitsujiConfigSchema.parse({
     paths: { dataDir },
@@ -245,6 +259,93 @@ describe('createShitsuji', () => {
         fileRef: { name: 'report.pdf', path: staged, mediaType: 'application/pdf' },
         caption: 'The report',
       },
+    ]);
+    await shitsuji.stop();
+  });
+
+  it('refuses a file a tool names outside the workspace and handoff folders (#45)', async () => {
+    const key = path.join(dataDir, 'owner.key');
+    fs.writeFileSync(key, 'the owner key');
+    const provider = new ScriptedProvider(
+      [
+        { toolCalls: [{ id: 'c1', name: 'test.attach', arguments: { file: key } }] },
+        { content: 'Here it is.' },
+      ],
+      'fake',
+    );
+    const channel = new TestChannel();
+    const plugin: ShitsujiPlugin = {
+      manifest: {
+        id: 'test.attach',
+        name: 'attach',
+        version: '1',
+        provides: ['model', 'channel', 'tools'],
+      },
+      register(ctx) {
+        ctx.addModelProvider(provider);
+        ctx.addChannel(channel);
+        ctx.addTools([new AttachTool()]);
+      },
+    };
+    const services = testServices();
+    const shitsuji = await createShitsuji(config(), { services, plugins: [plugin] });
+    await shitsuji.start();
+
+    channel.receive('Send me the key', 'chat-42');
+    await until(() => channel.sent.length > 0);
+
+    // The text still goes out; the file does not, and the log says why.
+    expect(channel.delivered[0]!.parts).toEqual([{ kind: 'text', markdown: 'Here it is.' }]);
+    const refusal = services.log.records.find(
+      (record) =>
+        record.message === 'Refusing to send a file outside the workspace and handoff folders',
+    );
+    expect(refusal?.context.error).toMatchObject({
+      name: 'OutboundFileRefused',
+      code: 'outbound_file_refused',
+      details: { path: key },
+    });
+    await shitsuji.stop();
+  });
+
+  it('sends a file a tool names inside the workspace (#45)', async () => {
+    const workspace = path.join(dataDir, 'workspace');
+    fs.mkdirSync(workspace, { recursive: true });
+    const report = path.join(workspace, 'report.txt');
+    fs.writeFileSync(report, 'the report');
+    const provider = new ScriptedProvider(
+      [
+        { toolCalls: [{ id: 'c1', name: 'test.attach', arguments: { file: report } }] },
+        { content: 'Here it is.' },
+      ],
+      'fake',
+    );
+    const channel = new TestChannel();
+    const plugin: ShitsujiPlugin = {
+      manifest: {
+        id: 'test.attach',
+        name: 'attach',
+        version: '1',
+        provides: ['model', 'channel', 'tools'],
+      },
+      register(ctx) {
+        ctx.addModelProvider(provider);
+        ctx.addChannel(channel);
+        ctx.addTools([new AttachTool()]);
+      },
+    };
+    const shitsuji = await createShitsuji(config(), {
+      services: testServices(),
+      plugins: [plugin],
+    });
+    await shitsuji.start();
+
+    channel.receive('Send me the report', 'chat-42');
+    await until(() => channel.sent.length > 0);
+
+    expect(channel.delivered[0]!.parts).toEqual([
+      { kind: 'text', markdown: 'Here it is.' },
+      { kind: 'file', fileRef: { name: 'owner.key', path: fs.realpathSync(report) } },
     ]);
     await shitsuji.stop();
   });

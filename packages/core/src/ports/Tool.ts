@@ -202,7 +202,10 @@ export function effectOf<I>(tool: Tool<I>, args: I): ToolEffect {
 
 /** A file a tool asked to attach to the turn's reply (F06, S33). */
 export interface OutboundFile {
-  /** Absolute path on the core machine; the channel adapter reads it. */
+  /**
+   * Absolute path on the core machine; the channel adapter reads it. Delivery checks it is inside the
+   * workspace or the handoff folder before it leaves core (#45), so a tool cannot name any file.
+   */
   path: string;
   /** The file name the owner sees, including its extension. */
   name: string;
@@ -215,7 +218,8 @@ export interface OutboundFile {
 /**
  * The files a tool result asks to attach; an ordinary result has none. Entries missing a `path` or
  * `name` are dropped rather than failing the call, because the field comes from tool-provided
- * `data`, not from a schema.
+ * `data`, not from a schema. These paths are not trusted: delivery confines each one to the workspace
+ * and the handoff folder before a channel reads it (#45).
  */
 export function outboundFiles(outcome: ToolOutcome): OutboundFile[] {
   const files = outcome.data?.files;
