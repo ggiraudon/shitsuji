@@ -289,8 +289,8 @@ export class OutputLimitMiddleware implements ToolMiddleware {
   /** The step's name in the chain. */
   readonly name = 'output-limit';
   constructor(
-    /** The most characters the model may see; 20k by default. */
-    private readonly maxChars = 20_000,
+    /** The most characters the model may see; 32k by default (a desktop tree or a page snapshot). */
+    private readonly maxChars = 32_000,
     /** How much of the end to keep when cutting; at most a quarter of `maxChars`. */
     private readonly tailChars = 4_000,
   ) {}

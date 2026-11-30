@@ -3,7 +3,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import { DESKTOP_MAX_LONG_SIDE } from '@shitsuji/sandbox-protocol';
+import type {
+  BrowserBackReply,
+  BrowserFindReply,
+  BrowserReadReply,
+  BrowserSnapshotReply,
+} from '@shitsuji/sandbox-protocol';
 import { SandboxHttpError } from './errors.js';
+import {
+  assignSnapshotRefs,
+  findInSnapshot,
+  nodesFromAxTree,
+  pageSnapshot,
+  pageText,
+  type AxNodeLike,
+  type CapturedSnapshot,
+  type SnapshotBox,
+  type SnapshotQuery,
+} from './browserSnapshot.js';
 
 /**
  * Serializes work on one browser session (S57): a navigation, action, snapshot or screenshot at a
@@ -43,6 +60,10 @@ interface SessionSlot {
   dead: boolean;
   /** Bumped by every call, so an abandoned launch cannot install over a newer call. */
   generation: number;
+  /** The registered snapshot (S58); its refs are usable until its revision goes stale. */
+  snapshot?: CapturedSnapshot;
+  /** How many snapshots this session has taken, for `s1`, `s2`… ids. */
+  snapshotCount: number;
   /** Serializes every call on this session. */
   readonly queue: SerialQueue;
 }
@@ -177,6 +198,7 @@ export class BrowserService {
       title: '',
       dead: true,
       generation: 0,
+      snapshotCount: 0,
       queue: new SerialQueue(),
     };
     this.sessions.set(sessionId, slot);
@@ -202,6 +224,134 @@ export class BrowserService {
       slot.url = slot.page!.url();
       slot.title = await slot.page!.title();
       return this.stateOf(slot);
+    });
+  }
+
+  /**
+   * Reads the page as a budgeted snapshot (S58). The first call captures and registers one; a later
+   * page names its offset (and optionally its snapshot id) and reuses the registered body, so refs stay
+   * stable between pages. A page whose revision moved is refused as stale instead of mixed.
+   */
+  async snapshot(
+    sessionId: string,
+    options: { offset?: number; snapshot?: string } = {},
+  ): Promise<BrowserSnapshotReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const offset = options.offset ?? 0;
+      if (offset > 0) {
+        const captured = this.registeredSnapshot(slot, options.snapshot);
+        return pageSnapshot(captured, { offset });
+      }
+      if (
+        options.snapshot !== undefined &&
+        slot.snapshot !== undefined &&
+        slot.snapshot.snapshot !== options.snapshot
+      ) {
+        throw this.stale(slot, options.snapshot);
+      }
+      const captured = await this.capture(slot);
+      return pageSnapshot(captured, { offset: 0 });
+    });
+  }
+
+  /**
+   * The visible text of the page's main content, with no tree and no refs (S58). A lookup is one
+   * call; the text is paged by character offset with the same budget as a snapshot.
+   */
+  async read(sessionId: string, options: { offset?: number } = {}): Promise<BrowserReadReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const page = slot.page!;
+      const extracted = (await page.evaluate(EXTRACT_TEXT_SCRIPT)) as {
+        url: string;
+        title: string;
+        text: string;
+      };
+      slot.url = extracted.url;
+      slot.title = extracted.title;
+      return {
+        url: extracted.url,
+        title: extracted.title,
+        ...pageText(normaliseText(extracted.text), { offset: options.offset }),
+      };
+    });
+  }
+
+  /**
+   * Answers a name/role question from the registered snapshot, or captures one when the page moved
+   * (S58). The answer is small; the model does not pay for a page it did not need.
+   */
+  async find(sessionId: string, query: SnapshotQuery): Promise<BrowserFindReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const captured =
+        slot.snapshot &&
+        slot.snapshot.revision === slot.revision &&
+        slot.snapshot.url === slot.page!.url()
+          ? slot.snapshot
+          : await this.capture(slot);
+      return findInSnapshot(captured, query);
+    });
+  }
+
+  /** Goes back one history entry and returns the previous page state (S58). */
+  async back(sessionId: string): Promise<BrowserBackReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const page = slot.page!;
+      const response = await page.goBack({
+        waitUntil: 'domcontentloaded',
+        timeout: this.options.timeoutMs,
+      });
+      if (response) {
+        slot.revision += 1;
+        // A snapshot from the page we left can never be used: its refs are for another document.
+        slot.snapshot = undefined;
+      }
+      slot.url = page.url();
+      slot.title = await page.title();
+      return { ...this.stateOf(slot), wentBack: response !== null };
+    });
+  }
+
+  /**
+   * Resolves a snapshot ref to the DOM node it meant (S59 will act on it). A ref from another
+   * snapshot, or one whose page revision moved, is refused as stale rather than guessed.
+   */
+  async resolveRef(
+    sessionId: string,
+    request: { snapshot: string; revision: number; ref: string },
+  ): Promise<{ backendNodeId: number; role: string; name?: string }> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const captured = slot.snapshot;
+      if (
+        !captured ||
+        captured.snapshot !== request.snapshot ||
+        captured.revision !== request.revision ||
+        slot.revision !== request.revision
+      ) {
+        throw this.stale(slot, request.snapshot);
+      }
+      const node = captured.nodes.find(
+        (candidate) =>
+          candidate.ref === request.ref &&
+          candidate.interactive &&
+          candidate.backendNodeId !== undefined,
+      );
+      if (!node) {
+        throw new SandboxHttpError(
+          409,
+          'stale',
+          `No ref ${request.ref} in snapshot ${request.snapshot}; take a new snapshot.`,
+        );
+      }
+      return {
+        backendNodeId: node.backendNodeId!,
+        role: node.role,
+        ...(node.name && { name: node.name }),
+      };
     });
   }
 
@@ -421,4 +571,106 @@ export class BrowserService {
   private stateOf(slot: SessionSlot): BrowserPageStateReply {
     return { url: slot.url, title: slot.title, revision: slot.revision };
   }
+
+  /**
+   * Captures the accessibility tree once, with viewport boxes from Chromium's DOM snapshot, assigns
+   * refs to the interactive nodes and registers the result for paging and `find` (S58).
+   */
+  private async capture(slot: SessionSlot): Promise<CapturedSnapshot> {
+    const page = slot.page!;
+    const [ax, dom] = await Promise.all([
+      slot.cdp!.send('Accessibility.getFullAXTree') as unknown as Promise<{ nodes: AxNodeLike[] }>,
+      (
+        slot.cdp!.send('DOMSnapshot.captureSnapshot', {
+          computedStyles: [],
+          includeDOMRects: false,
+        }) as unknown as Promise<DomSnapshotLike>
+      ).catch(() => undefined),
+    ]);
+    const viewport = page.viewportSize() ?? { width: 1920, height: 1080 };
+    const boxes = new Map<number, SnapshotBox>();
+    for (const document of dom?.documents ?? []) {
+      const backendIds = document.nodes?.backendNodeId ?? [];
+      const indexes = document.layout?.nodeIndex ?? [];
+      const bounds = document.layout?.bounds ?? [];
+      for (let index = 0; index < indexes.length; index++) {
+        const backendNodeId = backendIds[indexes[index]!];
+        const box = bounds[index];
+        if (backendNodeId !== undefined && box) boxes.set(backendNodeId, box);
+      }
+    }
+    const scrollY = dom?.documents?.[0]?.scrollOffsetY ?? 0;
+    const nodes = assignSnapshotRefs(nodesFromAxTree(ax.nodes, boxes, { ...viewport, scrollY }));
+    const captured: CapturedSnapshot = {
+      url: page.url(),
+      title: await page.title(),
+      snapshot: `s${++slot.snapshotCount}`,
+      revision: slot.revision,
+      nodes,
+    };
+    slot.snapshot = captured;
+    slot.url = captured.url;
+    slot.title = captured.title;
+    return captured;
+  }
+
+  /** The registered snapshot a later page continues, or a stale refusal naming why. */
+  private registeredSnapshot(slot: SessionSlot, requested?: string): CapturedSnapshot {
+    const captured = slot.snapshot;
+    if (
+      !captured ||
+      captured.revision !== slot.revision ||
+      captured.url !== slot.page!.url() ||
+      (requested !== undefined && requested !== captured.snapshot)
+    ) {
+      throw this.stale(slot, requested);
+    }
+    return captured;
+  }
+
+  /** A ref or offset against a page that moved: say which snapshot and revision are current. */
+  private stale(slot: SessionSlot, requested?: string): SandboxHttpError {
+    const current = slot.snapshot;
+    const shown = current
+      ? `snapshot ${current.snapshot} is from revision ${current.revision}, the page is at ` +
+        `revision ${slot.revision}`
+      : 'no snapshot is registered';
+    return new SandboxHttpError(
+      409,
+      'stale',
+      `${requested ? `Snapshot ${requested} is stale: ` : 'The page changed: '}${shown}; ` +
+        'take a new snapshot.',
+    );
+  }
+}
+
+/** Chromium's DOM snapshot, cut down to the fields the viewport test reads. */
+interface DomSnapshotLike {
+  documents?: {
+    scrollOffsetY?: number;
+    nodes?: { backendNodeId?: number[] };
+    layout?: { nodeIndex?: number[]; bounds?: SnapshotBox[] };
+  }[];
+}
+
+/** The page script `read` runs: visible text of the main content, or of the body as a fallback. */
+const EXTRACT_TEXT_SCRIPT = `(() => {
+  const main =
+    document.querySelector('main, [role="main"], article') ?? document.body ?? document.documentElement;
+  return {
+    url: location.href,
+    title: document.title,
+    text: main && typeof main.innerText === 'string' ? main.innerText : '',
+  };
+})()`;
+
+/** Keeps paragraphs but removes the padding a browser puts around block text. */
+function normaliseText(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/g, ''))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

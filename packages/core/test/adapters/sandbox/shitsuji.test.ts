@@ -462,4 +462,90 @@ describe('shitsuji browser (F09, S57)', () => {
     expect(calls[2]!.body).toEqual({ sessionId: 's1' });
     expect(calls[3]!.body).toEqual({ sessionId: 's1' });
   });
+
+  it('reads pages through the snapshot, text, find and back routes', async () => {
+    const { client, calls } = fakeClient({
+      [SANDBOX_ROUTES.browserOpen]: () => ({
+        url: 'about:blank',
+        title: '',
+        revision: 0,
+        persistent: true,
+      }),
+      [SANDBOX_ROUTES.browserSnapshot]: () => ({
+        url: 'https://example.com/',
+        title: 'Example',
+        snapshot: 's12',
+        revision: 3,
+        lines: ['- link "Hours" @e1'],
+        total: 2,
+        interactive: 1,
+        offset: 1,
+        nextOffset: 2,
+        truncated: true,
+      }),
+      [SANDBOX_ROUTES.browserRead]: () => ({
+        url: 'https://example.com/',
+        title: 'Example',
+        text: 'Opening hours: 9 to 17.',
+        total: 22,
+        offset: 0,
+        truncated: false,
+      }),
+      [SANDBOX_ROUTES.browserFind]: () => ({
+        url: 'https://example.com/',
+        title: 'Example',
+        snapshot: 's12',
+        revision: 3,
+        lines: ['- link "Hours" @e1'],
+        total: 1,
+        truncated: false,
+      }),
+      [SANDBOX_ROUTES.browserBack]: () => ({
+        url: 'https://example.com/previous',
+        title: 'Previous',
+        revision: 4,
+        wentBack: true,
+      }),
+    });
+    const browser = new ShitsujiBrowser(client);
+    const session = await browser.open(asId<SessionId>('s1'));
+
+    const snapshot = await session.snapshot({ offset: 1, snapshot: 's12' });
+    expect(snapshot).toMatchObject({
+      snapshot: 's12',
+      revision: 3,
+      offset: 1,
+      nextOffset: 2,
+      interactive: 1,
+      truncated: true,
+    });
+    expect(snapshot.lines).toEqual(['- link "Hours" @e1']);
+
+    const read = await session.read({ offset: 5 });
+    expect(read.text).toBe('Opening hours: 9 to 17.');
+    expect(read.truncated).toBe(false);
+
+    const found = await session.find({ name: 'Hours', exact: true });
+    expect(found.lines).toEqual(['- link "Hours" @e1']);
+    expect(found.snapshot).toBe('s12');
+
+    const back = await session.back();
+    expect(back).toMatchObject({
+      url: 'https://example.com/previous',
+      revision: 4,
+      wentBack: true,
+    });
+
+    expect(calls.map((entry) => entry.route)).toEqual([
+      SANDBOX_ROUTES.browserOpen,
+      SANDBOX_ROUTES.browserSnapshot,
+      SANDBOX_ROUTES.browserRead,
+      SANDBOX_ROUTES.browserFind,
+      SANDBOX_ROUTES.browserBack,
+    ]);
+    expect(calls[1]!.body).toEqual({ sessionId: 's1', offset: 1, snapshot: 's12' });
+    expect(calls[2]!.body).toEqual({ sessionId: 's1', offset: 5 });
+    expect(calls[3]!.body).toEqual({ sessionId: 's1', name: 'Hours', exact: true });
+    expect(calls[4]!.body).toEqual({ sessionId: 's1' });
+  });
 });
