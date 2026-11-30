@@ -92,7 +92,10 @@ stateDiagram-v2
 - A **button** answers one approval by ID directly. A **typed reply** is read by a small model on its own
   (without the question) and only an unconditional yes approves.
 - An approved action **re-checks** that its arguments hash still matches before it runs.
-- `uncertain` is never retried automatically; the next turn is told "it may have run".
+- An approval does **not** put the turn in `waiting`: the tool call blocks inside the turn, which stays
+  `running` until the call returns allow or deny (`ApprovalService.request` awaits the owner). `waiting`
+  is the other pause, the budget check-in and Take control, where the question is stored as the reply and
+  the owner's next message starts a `resume` turn ([F04](F04-agent-runtime.md#turn-state-machine)).
 
 ### Untrusted content
 
@@ -152,7 +155,8 @@ naming the limit, so a truncated answer is visible in the log instead of silentl
 
 An `ask` verdict creates a durable `Approval` (pending) bound to the action's hash and shows a card:
 a live event for the TUI, `GET /api/approvals` for anything else (Telegram buttons are S37). The tool
-call waits for the owner or for the turn's Stop. A yes runs the exact action once; a no or an expiry
+call waits for the owner or for the turn's Stop while the turn stays `running`; the call does not move
+the turn to `waiting`. A yes runs the exact action once; a no or an expiry
 refuses it; a second ask for the same action in the same turn reuses the recorded answer. What became
 of the action is recorded too: `executed` when the tool returned normally, `uncertain` when it failed,
 was stopped mid-run, or the process restarted with it approved. An `uncertain` action is never
@@ -190,8 +194,8 @@ wins. A shipped `allow` never weakens a `deny` the owner wrote.
 
 ### Matching an answer to a card
 - **A new owner message supersedes.** When the owner writes again in a session, its pending cards
-  expire as superseded after the message is stored; the blocked turn wakes with an expired approval and
-  ends cleanly.
+  expire as superseded after the message is stored; the blocked call wakes with an expired approval and
+  the still-running turn continues with the new message in view.
 - **Background work waits only so long.** A turn with no owner message behind it bounds the wait
   (30 seconds by default) and expires the card, so no task waits forever.
 - **The fence reuses only a decline.** A repeat of the same action in one turn gets the recorded no; an
