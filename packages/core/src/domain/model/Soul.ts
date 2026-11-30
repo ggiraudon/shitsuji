@@ -14,7 +14,10 @@ export const SOUL_MAX_BYTES = 24 * 1024;
  */
 export type SoulFragmentKind = 'base' | 'trait' | 'session';
 
-/** Who made the revision: the first one, the owner, or (from F11) a confirmed proposal. */
+/**
+ * Who made the revision: the first one, the owner, or (from F11) a confirmed proposal. Not to be
+ * confused with the read port a turn uses, `SoulReader` in `application/soul/SoulService.ts`.
+ */
 export type SoulSource = 'initial' | 'owner' | 'assistant';
 
 /**
