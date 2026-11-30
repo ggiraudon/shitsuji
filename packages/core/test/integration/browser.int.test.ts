@@ -258,7 +258,7 @@ if (!available) {
     );
 
     it(
-      'reads a fixture page: title, snapshot budget, paging and text without a tree',
+      'reads a fixture page: title, snapshot budget and text without a tree',
       { timeout: 120_000 },
       async () => {
         const session = await sandbox.browser!.open(asId<SessionId>('s58-read'));

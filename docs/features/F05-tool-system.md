@@ -79,6 +79,10 @@ Default order, each in its own class:
 
 The pipeline is built in the composition root, so tests can run a tool with only the middlewares they need.
 
+`OutputLimitMiddleware` caps one result at **32,000 characters**, keeping the head and tail and saving the
+full text as a workspace file. It was 20,000 until S58: a browser snapshot page is 24,000 and was being cut
+before the model saw a whole page, while the browser's own budget keeps ordinary results smaller.
+
 ### Deferred discovery
 
 A request carries **one** tools array, and providers put it at the very start of the cached prefix:

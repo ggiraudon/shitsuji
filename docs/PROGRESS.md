@@ -245,8 +245,10 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       name or role from the registered snapshot. Core exposes the methods and registers the seven read-only
       `browser.*` tools only when the sandbox advertises a browser; each look marks `browser:<session>` so
       only the latest body stays in the history. Unit tests cover the schemas, formatting/paging, the
-      adapter, the tools and the one-body rule. The Docker integration fixture test is written but has
-      not been run: it needs the owner's approval.)*
+      adapter, the tools and the one-body rule. The Docker integration fixture test passes (5/5,
+      2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
+      in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
+      is not in the accessibility tree and its URL cannot carry a 24k page.)*
 - [ ] **S59** Committing steps and the trust check
 - [ ] **S60** Browser takeover and profiles
 - [ ] **S61** The browser end to end
