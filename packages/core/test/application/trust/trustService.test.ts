@@ -115,6 +115,28 @@ describe('TrustService (S35, F11)', () => {
     expect(decision.reason).toMatch(/quote .* is not the owner's words/);
   });
 
+  it('asks when the judge lifts the quote out of a negation (#48)', async () => {
+    const owner: Authority = {
+      words: ["Don't email Bob about the invoice."],
+      rules: [],
+    };
+    const { service } = setup({ replies: [fixture('judge-negation.json')], authority: owner });
+
+    const decision = await service.decide(action(), check());
+
+    expect(decision).toMatchObject({ verdict: 'ask', basis: { kind: 'none' } });
+    expect(decision.reason).toMatch(/words that forbid the action/);
+  });
+
+  it('asks when the quote is a fragment rather than a whole sentence (#48)', async () => {
+    const { service } = setup({ replies: [fixture('judge-fragment.json')] });
+
+    const decision = await service.decide(action(), check());
+
+    expect(decision).toMatchObject({ verdict: 'ask', basis: { kind: 'none' } });
+    expect(decision.reason).toMatch(/too short/);
+  });
+
   it("passes the judge's ask and deny through, with its reason", async () => {
     const ask = setup({ replies: [fixture('judge-ask.json')] });
     const deny = setup({ replies: [fixture('judge-deny.json')] });
