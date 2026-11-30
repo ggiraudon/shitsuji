@@ -15,12 +15,7 @@ import { defaultMiddlewares } from '../../src/application/tools/middlewares.js';
 import { ToolCatalog } from '../../src/application/tools/ToolCatalog.js';
 import { ToolPipeline } from '../../src/application/tools/ToolPipeline.js';
 import { BudgetExceeded } from '../../src/domain/errors.js';
-import {
-  asId,
-  type OwnerId,
-  type SessionId,
-  type ToolCallId,
-} from '../../src/domain/model/ids.js';
+import { asId, type OwnerId, type SessionId, type ToolCallId } from '../../src/domain/model/ids.js';
 import { textOf } from '../../src/domain/model/Message.js';
 import { Money } from '../../src/domain/model/Money.js';
 import type {
@@ -168,6 +163,14 @@ describe('estimateRequestCost (S27)', () => {
       price: { inputPerMTok: Money.of(1), outputPerMTok: Money.of(2) },
     },
   ]);
+  const reasoningCatalog = new ModelCatalog([
+    {
+      ref: 'p/m',
+      maxOutput: 100,
+      capabilities: new Set(['reasoning']),
+      price: { inputPerMTok: Money.of(1), outputPerMTok: Money.of(2) },
+    },
+  ]);
 
   it('prices a generous input estimate plus the allowed output', () => {
     const request: ModelRequest = {
@@ -248,6 +251,23 @@ describe('estimateRequestCost (S27)', () => {
 
     // Name (13) plus JSON arguments (20) = 33 characters at 3 per token = 11 input tokens.
     expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(11);
+  });
+
+  it('reserves a second output budget when thinking may be billed outside the reply', () => {
+    const request: ModelRequest = {
+      model: 'm',
+      system: 'x'.repeat(300),
+      messages: [],
+      maxOutputTokens: 50,
+    };
+
+    // 100 input tokens, plus 50 output at $2/M: 200 micros. A reasoning model adds another 50.
+    expect(estimateRequestCost(catalog, 'p/m', request)!.micros).toBe(200);
+    expect(estimateRequestCost(reasoningCatalog, 'p/m', request)!.micros).toBe(300);
+    // A request that switches reasoning off needs no extra budget.
+    expect(
+      estimateRequestCost(reasoningCatalog, 'p/m', { ...request, reasoning: 'off' })!.micros,
+    ).toBe(200);
   });
 
   it('is unknown without a price or a catalogue entry', () => {

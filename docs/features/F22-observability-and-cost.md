@@ -72,7 +72,9 @@ How a request is checked (S27):
 - Before each model request, `BudgetService` reserves a conservative maximum: every character of the
   prompt, tool schemas and earlier tool-call arguments at three characters per token, each image at
   1,600 tokens (pixels, not the base64 payload, and above our 1,280 px screenshot cap), plus the output
-  the request allows, priced from `models.catalog`.
+  the request allows. A model that advertises reasoning reserves a second output budget for thinking a
+  provider may bill separately (unless the request sets `reasoning: 'off'`). All priced from
+  `models.catalog`.
 - The store checks and inserts the hold atomically, under the owner's row lock, so parallel requests
   (and two cores) cannot overspend. The usage row replaces the hold when the request ends; a failed or
   stopped request releases it, and startup releases any hold left by a crash.

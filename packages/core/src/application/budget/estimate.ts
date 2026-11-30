@@ -16,7 +16,8 @@ const IMAGE_TOKENS = 1_600;
 /**
  * A conservative maximum for one model request: every character of the prompt, tool schemas and
  * tool-call arguments at three characters per token, a fixed allowance per image, plus the output the
- * request allows. The usage row replaces it with the real cost once the request completes (F22, S27).
+ * request allows (twice for a reasoning model that may bill thinking separately). The usage row
+ * replaces it with the real cost once the request completes (F22, S27).
  */
 export function estimateRequestCost(
   catalog: ModelCatalog,
@@ -26,7 +27,14 @@ export function estimateRequestCost(
   const info = catalog.get(ref);
   if (!info?.price) return undefined;
   const inputTokens = promptTokens(request);
-  const outputTokens = request.maxOutputTokens ?? info.maxOutput ?? 4096;
+  const replyTokens = request.maxOutputTokens ?? info.maxOutput ?? 4096;
+  // Some providers bill a reasoning model's thinking outside the reply budget. Nothing in the request
+  // bounds that chain of thought, so reserve a second reply budget when the model advertises
+  // reasoning (and the request did not switch it off). DeepSeek counts thinking inside max_tokens, so
+  // this over-reserves there: the safe direction for a hold.
+  const reasoning =
+    request.reasoning !== 'off' && info.capabilities?.has('reasoning') === true ? replyTokens : 0;
+  const outputTokens = replyTokens + reasoning;
   return catalog.cost(ref, { inputTokens, outputTokens });
 }
 
