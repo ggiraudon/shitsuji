@@ -1,14 +1,17 @@
-/** The S63 shell: the sign-in page replaces this placeholder in the next commit. */
+import { useState } from 'react';
+import { SignInPage } from './pages/SignInPage';
+import { SignedInPlaceholder } from './pages/SignedInPlaceholder';
+
+/**
+ * S63 shows the sign-in form, then a placeholder for the chat. The session check on load and the
+ * chat itself arrive in S64.
+ */
 export function App() {
-  return (
-    <main className="page">
-      <section className="card">
-        <p className="wordmark" aria-hidden="true">
-          Shitsuji <span lang="ja">執事</span>
-        </p>
-        <h1>Shitsuji</h1>
-        <p className="lede">The web UI is starting up.</p>
-      </section>
-    </main>
-  );
+  const [signedIn, setSignedIn] = useState(false);
+
+  if (signedIn) {
+    return <SignedInPlaceholder onSignedOut={() => setSignedIn(false)} />;
+  }
+
+  return <SignInPage onSignedIn={() => setSignedIn(true)} />;
 }
