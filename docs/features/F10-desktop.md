@@ -422,6 +422,11 @@ A Calc sheet publishes tens of thousands of cells, so the helper's traversal is 
 rather than reading the whole sheet. The integration test drives exactly this flow; the offline eval
 runs a structure-only and a screenshot-only variant and reports them side by side.
 
+Two rules the test learned the hard way (#170): read the Name entry back before clicking Save, because
+the chooser fills it in while it settles and a name written too early is replaced by the default; and
+press Save and the export OK in the dialog that owns them, not the first matching node of an app-wide
+search, which can be the Calc toolbar's Save or another LibreOffice popup's OK.
+
 The prompt includes a short computer-use section: `desktop.inspect` first, pixels last, use
 `computer.request_takeover` for sign-ins and CAPTCHAs, and never type a secret the owner did not give.
 After the live run it also says to try a shortcut, a cell name or one batch of `{type}`/`{key}` steps

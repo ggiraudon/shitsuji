@@ -634,4 +634,37 @@ describe('observations in the model context (#153)', () => {
     expect(JSON.stringify(stored)).toContain('OLD TREE ONE');
     expect(JSON.stringify(stored)).toContain('OLD TREE TWO');
   });
+
+  it('keeps one browser snapshot body per session, stubbing the earlier one (S58)', async () => {
+    const { builder, append, session, turn } = await fixture([], { historyLimit: 30 });
+    const observation = async (id: string, label: string, content: string) => {
+      await append('assistant', [
+        {
+          type: 'tool_call',
+          call: { id: asId<ToolCallId>(id), name: 'browser.snapshot', arguments: {} },
+        },
+      ]);
+      return append('tool', [
+        {
+          type: 'tool_result',
+          toolCallId: asId<ToolCallId>(id),
+          content,
+          isError: false,
+          toolName: 'browser.snapshot',
+          observation: { target: 'browser:s1', label },
+        },
+      ]);
+    };
+
+    await append('user', [{ type: 'text', text: 'Read the library page' }], turn.id);
+    await observation('b1', 'snapshot s1 of Example', 'OLD BROWSER SNAPSHOT');
+    await observation('b2', 'snapshot s2 of Example', 'CURRENT BROWSER SNAPSHOT');
+    await append('user', [{ type: 'text', text: 'Continue' }], turn.id);
+
+    const built = await builder.build(session, turn);
+    const contents = built.messages.flatMap((message) =>
+      message.parts.filter((part) => part.type === 'tool_result').map((part) => part.content),
+    );
+    expect(contents).toEqual(['snapshot s1 of Example, superseded', 'CURRENT BROWSER SNAPSHOT']);
+  });
 });

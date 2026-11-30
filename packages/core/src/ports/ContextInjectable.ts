@@ -1,5 +1,6 @@
 import type { Message, ToolCall } from '../domain/model/Message.js';
 import type { Session, SessionKind } from '../domain/model/Session.js';
+import type { MessageId } from '../domain/model/ids.js';
 
 /**
  * Where an injectable's text goes. Ordered by how often it changes, so the provider's prompt cache
@@ -101,8 +102,8 @@ export interface AgentRenderContext {
   };
   /** The compaction summary of older messages, when there is one. */
   summary?: string;
-  /** How many of the session's oldest messages that summary covers. */
-  summaryCount?: number;
+  /** The id of the newest message that summary covers, the compaction watermark. */
+  summaryMessageId?: MessageId;
 }
 
 /**

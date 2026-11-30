@@ -238,7 +238,17 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       downloads in `/workspace/downloads`, and a raw CDP session for S58. `chromium-capped` drops all
       capabilities and sets no-new-privs; navigation is limited to http/https/data/about:blank. The
       integration test reads a fixture title and proves uid 1000 cannot read the profile or reach CDP.)*
-- [ ] **S58** Reading pages
+- [x] **S58** Reading pages
+      *(Protocol snapshot/read/find/back routes; sandboxd captures the accessibility tree once, assigns
+      `@eN` refs bound to the page revision, orders viewport elements then other interactive elements then
+      text, and pages at 24,000 characters; `read` returns visible text with no tree and `find` answers a
+      name or role from the registered snapshot. Core exposes the methods and registers the seven read-only
+      `browser.*` tools only when the sandbox advertises a browser; each look marks `browser:<session>` so
+      only the latest body stays in the history. Unit tests cover the schemas, formatting/paging, the
+      adapter, the tools and the one-body rule. The Docker integration fixture test passes (5/5,
+      2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
+      in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
+      is not in the accessibility tree and its URL cannot carry a 24k page.)*
 - [ ] **S59** Committing steps and the trust check
 - [x] **S60** Browser takeover and profiles
       *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
@@ -513,6 +523,12 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] "Use the Bookkeeper for this" starts a task with that profile's model and tools.
 - [ ] The agent proposes a "Travel planner" profile after several travel tasks; it appears only after you approve.
 - [ ] A profile that tries to set a looser approval level is refused.
+- [ ] "Researcher" on a frontier provider and "Inbox sorter" on a self-hosted model run tasks side by side, each
+      on its own model, and the Usage screen shows each member's spend.
+- [ ] Saving a member with a model that lacks a capability its tools need (vision for computer use) is refused
+      with the reason.
+- [ ] A profile that sets its own `trust` model is refused.
+- [ ] A message to no member goes to the lead, which can hand it to a member as a task.
 
 ### [F25 — Mood](features/F25-mood.md)
 

@@ -89,6 +89,18 @@ See [14-plugin-architecture.md](14-plugin-architecture.md).
 | Z4 | **Catalogue format:** our own small JSON index (delegated to Claude); an importer for MCP registry entries can come later |
 | Z5 | **Timing:** after the browser (S62), as part of the sixth pass with F12 and F18 (delegated to Claude): M1 and M2 early, M3 with F18's MCP support |
 
+### A team of profiles (decided 2026-11-30)
+
+See [F24](features/F24-agent-profiles.md).
+
+| # | Decision |
+|---|----------|
+| T1 | **Level 1: a team working for you.** Profiles become team members with their own thread, routines and UI place, sharing one memory, trust model and computer. No household-style separate agents (level 2) |
+| T2 | **Each member chooses its models per purpose from any provider** (frontier API, low-cost API or self-hosted), so a job runs on the cheapest model that can do it |
+| T3 | **A lead** (the default profile) takes messages to no one in particular and hands work to members as F15 tasks |
+| T4 | **Your words stay the authority**: a handed-off task carries them; one member's text to another is data. The `trust` and `embed` purposes cannot be overridden by a profile |
+| T5 | **Spend per member** on the Usage screen, with an optional per-member monthly cap |
+
 ### Sixth pass: web UI (proposed 2026-11-30)
 
 The owner asked to get a web UI going so Shitsuji can be used for real; these are Claude's proposals for

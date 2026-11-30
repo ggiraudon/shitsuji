@@ -709,6 +709,124 @@ export const browserScreenshotRequestSchema = z
   })
   .strict();
 
+// ---- reading pages (S58) -----------------------------------------------------------------------
+
+/** One snapshot page is about 6k tokens: the model never gets the whole page by default. */
+export const BROWSER_SNAPSHOT_BUDGET = 24_000;
+
+/**
+ * A snapshot page. The first call (no offset, or offset 0) captures and registers a snapshot; a
+ * later page names that snapshot and its offset, and is refused as stale if the page changed.
+ */
+export const browserSnapshotRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** Skip this many lines of the registered snapshot; omitted or 0 starts a fresh snapshot. */
+    offset: z.number().int().min(0).max(1_000_000).optional(),
+    /** The snapshot whose next page is wanted; with an offset, a different one is stale. */
+    snapshot: z
+      .string()
+      .regex(/^s\d{1,6}$/)
+      .optional(),
+  })
+  .strict();
+
+/** One line as the model sees it (`- button "Place order" @e19`). */
+export const browserSnapshotLineSchema = z.string().max(2_000);
+
+export const browserSnapshotReplySchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    /** The registered snapshot id, `s12`; refs are only valid for it and its revision. */
+    snapshot: z.string().regex(/^s\d{1,6}$/),
+    /** The page revision the snapshot was taken at; a navigation moves it. */
+    revision: z.number().int().nonnegative(),
+    /** The page's lines, viewport elements first, then the rest, then headings and text. */
+    lines: z.array(browserSnapshotLineSchema).max(50_000),
+    /** Every line in the snapshot, before the budget. */
+    total: z.number().int().nonnegative(),
+    /** How many of those lines are interactive elements with a ref. */
+    interactive: z.number().int().nonnegative(),
+    /** The first line this page shows. */
+    offset: z.number().int().nonnegative(),
+    /** Where the next page starts; absent when this page reached the end. */
+    nextOffset: z.number().int().nonnegative().optional(),
+    /** True when more lines remain at `nextOffset`. */
+    truncated: z.boolean(),
+  })
+  .strict();
+export type BrowserSnapshotReply = z.infer<typeof browserSnapshotReplySchema>;
+
+/** Visible main-content text, budgeted and paged the same way, with no refs and no tree. */
+export const browserReadRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** Skip this many characters of the text. */
+    offset: z.number().int().min(0).max(100_000_000).optional(),
+  })
+  .strict();
+
+export const browserReadReplySchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    /** The visible text, from the page's main content. */
+    text: z.string(),
+    /** The text's length before the budget. */
+    total: z.number().int().nonnegative(),
+    /** The first character this page shows. */
+    offset: z.number().int().nonnegative(),
+    /** The character offset for the next page; absent at the end. */
+    nextOffset: z.number().int().nonnegative().optional(),
+    truncated: z.boolean(),
+  })
+  .strict();
+export type BrowserReadReply = z.infer<typeof browserReadReplySchema>;
+
+/** A name/role question answered from the current snapshot, without sending a page. */
+export const browserFindRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** A substring of the accessible name. */
+    name: z.string().min(1).max(500).optional(),
+    /** A substring of the role, e.g. `button` or `link`. */
+    role: z.string().min(1).max(200).optional(),
+    /** Match the whole name and role instead of a substring. */
+    exact: z.boolean().optional(),
+  })
+  .strict()
+  .refine((query) => query.name !== undefined || query.role !== undefined, {
+    message: 'name or role is required',
+  });
+export type BrowserFindRequest = z.infer<typeof browserFindRequestSchema>;
+
+export const browserFindReplySchema = z
+  .object({
+    url: z.string(),
+    title: z.string(),
+    /** The snapshot the matches' refs belong to. */
+    snapshot: z.string().regex(/^s\d{1,6}$/),
+    revision: z.number().int().nonnegative(),
+    /** The matching lines, each with its ref when the element is interactive. */
+    lines: z.array(browserSnapshotLineSchema).max(10_000),
+    /** How many elements matched, before the budget. */
+    total: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+  })
+  .strict();
+export type BrowserFindReply = z.infer<typeof browserFindReplySchema>;
+
+export const browserBackRequestSchema = z.object({ sessionId: browserSessionIdSchema }).strict();
+
+export const browserBackReplySchema = browserPageStateSchema
+  .extend({
+    /** False when the page had no history, in which case nothing changed. */
+    wentBack: z.boolean(),
+  })
+  .strict();
+export type BrowserBackReply = z.infer<typeof browserBackReplySchema>;
+
 export const browserScreenshotReplySchema = z
   .object({
     encoding: z.literal('base64'),
@@ -792,4 +910,8 @@ export const SANDBOX_ROUTES = {
   browserNavigate: '/browser/navigate',
   browserClose: '/browser/close',
   browserScreenshot: '/browser/screenshot',
+  browserSnapshot: '/browser/snapshot',
+  browserRead: '/browser/read',
+  browserFind: '/browser/find',
+  browserBack: '/browser/back',
 } as const;

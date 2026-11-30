@@ -189,12 +189,13 @@ export function viewerStreamOf(config: ShitsujiConfig):
  * The driver the config names (F08, X3). A driver that is not in this build is a configuration
  * error rather than a silent fallback to running on the host.
  */
-function sandboxDriverOf(config: ShitsujiConfig, log: Logger): SandboxDriver {
+function sandboxDriverOf(config: ShitsujiConfig, log: Logger, childPath: string): SandboxDriver {
   switch (config.sandbox.driver) {
     case 'host':
       return new HostSandboxDriver({
         workspaceDir: workspaceDirOf(config),
         readDirs: [path.join(config.paths.dataDir, 'handoff')],
+        childPath,
         exec: config.tools.exec,
       });
     case 'shitsuji': {
@@ -257,6 +258,10 @@ export async function createShitsuji(
 ): Promise<Shitsuji> {
   const services = options.services ?? createCoreServices(config.logging);
   const { log, events } = services;
+
+  // The host driver's children get this PATH and nothing else from this process (F01, #24). Read
+  // here, the composition root, so no adapter touches process.env.
+  const childPath = process.env.PATH ?? '';
 
   // A config built with the schema directly still has the `~/.shitsuji/data` default; expand it
   // before the first write so nothing creates a literal `~` folder under the cwd.
@@ -395,7 +400,7 @@ export async function createShitsuji(
   const viewerStream = viewerStreamOf(config);
   const viewerUrl = viewerStream ? `${publicUrlOf(config)}/desktop` : undefined;
   const sandbox = new SandboxService({
-    driver: options.sandboxDriver ?? sandboxDriverOf(config, log),
+    driver: options.sandboxDriver ?? sandboxDriverOf(config, log, childPath),
     lease: { ownerId: OWNER_ID },
     exec: config.tools.exec,
     outbound: new NodeOutboundFiles(path.join(config.paths.dataDir, 'handoff', 'outbox')),

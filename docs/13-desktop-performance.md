@@ -99,7 +99,7 @@ Ordered by expected impact. Fill in the status as work lands.
 
 | # | Change | Expected effect | Status |
 |---|---|---|---|
-| 1 | **Keep only the latest tree in full.** A tool marks its result as an observation of a target (desktop window or app; later a browser session). The context builder sends only the latest observation per target in full and replaces older ones with a one-line stub ("snapshot s5 of Calc, superseded"); the stored transcript stays complete. Same later for browser trees. | Removes most of the compaction work; smaller input on every call | Done in #153 |
+| 1 | **Keep only the latest tree in full.** A tool marks its result as an observation of a target (desktop window or app; a browser session since S58). The context builder sends only the latest observation per target in full and replaces older ones with a one-line stub ("snapshot s5 of Calc, superseded"); the stored transcript stays complete. | Removes most of the compaction work; smaller input on every call | Done in #153 |
 | 2 | **Compaction triggered by tokens, off the critical path.** Token trigger when the window is known (the 40-message count only stands in when it is not); one summarize round per turn, so no step repeats it; summarise tool results as one short line; enforce the summary size (re-ask when cut, never store a cut summary); record summarize time in turn_events. | −66 s in turn 1, −48 s in turn 3 | Done in #153 |
 | 3 | **Desktop scripting from `workspace.exec`.** Give exec `DISPLAY` (plus the D-Bus/AT-SPI env), and a prompt line that it can use xdotool or a short Python AT-SPI script for a known sequence. For Calc data entry, consider driving LibreOffice directly. **Needs an owner decision on security:** the takeover pause must block exec too (#154), and scripted desktop input must pass the same trust check as `desktop.act`. | A Calc task in seconds, like the 4.5 s script | Not filed (needs a decision) |
 | 4 | **Find new dialogs reliably.** The no-window default should pick the focused app window or dialog, not the xfwm4 frame; app search should include alert / file chooser roles; prefer an app's modal dialog. | Ends the popup loop | #151 (with t2) |
@@ -123,10 +123,11 @@ Items 1 and 2 landed together in #153. The observation marking is generic: a too
 target and a label, the context builder keeps only the newest result per target in full and stubs the
 older ones as `snapshot s5 of Calc, superseded`, the stored transcript is untouched, and the compactor
 summarises an observation as that stub. The desktop inspect tool is the first user; the browser (S58)
-will mark its snapshots the same way. Compaction now runs at most one round per turn, triggers on the
-token estimate when the catalogue knows the window (the message count only remains as the fallback),
-renders each old tool result as one short line, re-asks once for a summary that was cut or over 200
-words and never stores a cut one, and records each summarize call's duration in `turn_events`.
+marks every snapshot, read, find, navigation, screenshot and back as a look at `browser:<session>`, so
+one page body per browser session stays in full. Compaction now runs at most one round per turn, triggers
+on the token estimate when the catalogue knows the window (the message count only remains as the
+fallback), renders each old tool result as one short line, re-asks once for a summary that was cut or over
+200 words and never stores a cut one, and records each summarize call's duration in `turn_events`.
 
 ## How to measure a run
 
@@ -148,7 +149,7 @@ from turn_events where turn_id = '<turn>' order by id;
 
 A model call's duration is the gap between its `usage.at` and the previous tool end or usage row. A run of
 `summarize` rows before a `chat` row is compaction on the critical path. Core logs "Compacted the
-transcript" with the new `summaryCount`.
+transcript" with the new `summaryMessageId`.
 
 ## Open questions
 
