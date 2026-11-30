@@ -152,7 +152,8 @@ export class BrowserActions {
           return this.output(collected, statuses, effect, {
             note: change.dialog
               ? 'The page is waiting for an answer; the remaining steps did not run.'
-              : 'The page changed; the remaining steps did not run. Take a new snapshot.',
+              : 'The page changed; the remaining steps did not run. Use the fresh snapshot above ' +
+                'for new refs, or take a new one.',
           });
         }
       } catch (error) {

@@ -56,7 +56,7 @@ export class BrowserEffectClassifier {
           `key ${step.key ?? '?'}`,
         );
       }
-      return this.classifyTarget(`Enter in ${target?.role ?? 'the page'}`, target);
+      return this.classifyTarget(`Enter in ${target ? labelOfTarget(target) : 'the page'}`, target);
     }
     if (step.kind === 'click') {
       return this.classifyTarget(
