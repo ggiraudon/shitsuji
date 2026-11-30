@@ -102,9 +102,13 @@ internals. Self-authored tools ([F20](F20-tool-forge.md)) use a stricter, sandbo
 
 ### Errors
 
-A small `ShitsujiError` hierarchy with a `code` and safe `details` (`ProviderError`, `ToolInputError`,
-`PolicyDenied`, `SandboxUnavailable`, …). Error messages keep the specific cause, never a generic "something
-went wrong", and are redacted before they are stored or shown.
+A small `ShitsujiError` hierarchy with a `code` and safe `details` (`ConfigError`, `ProviderError`,
+`BudgetExceeded`, `SandboxUnavailable`, `NotFound`, `InvalidTransition`, …). Error messages keep the
+specific cause, never a generic "something went wrong", and are redacted before they are stored or shown.
+
+A failed tool call is **not** an exception: the pipeline reports it as a `ToolOutcome` of kind `error`
+(invalid arguments, a denied action, a tool that threw), so the model sees the cause and the turn can
+carry on. Only failures that end the turn or the process are thrown.
 
 ## Changes to existing code
 

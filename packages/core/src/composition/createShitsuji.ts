@@ -40,6 +40,7 @@ import { EgressRulesFile } from '../adapters/sandbox/EgressRulesFile.js';
 import { SandboxTokenFile } from '../adapters/sandbox/shitsuji/SandboxTokenFile.js';
 import { ShitsujiSandboxDriver } from '../adapters/sandbox/shitsuji/ShitsujiSandboxDriver.js';
 import { NodeOutboundFiles } from '../adapters/files/NodeOutboundFiles.js';
+import { ConfinedOutboundFileGuard } from '../adapters/files/ConfinedOutboundFileGuard.js';
 import { StartupRecovery } from '../application/StartupRecovery.js';
 import type { JobQueue } from '../ports/JobQueue.js';
 import type { Logger } from '../ports/Logger.js';
@@ -467,6 +468,10 @@ export async function createShitsuji(
     approvals,
     readTypedApproval: (text, approval) => typedApproval.read(text, approval),
     viewerUrl,
+    outboundFiles: new ConfinedOutboundFileGuard([
+      workspaceDirOf(config),
+      path.join(config.paths.dataDir, 'handoff'),
+    ]),
     prepare:
       startsApi || channels.size > 0
         ? async () => {

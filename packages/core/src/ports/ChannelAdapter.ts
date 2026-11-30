@@ -44,12 +44,15 @@ export interface MessageRef {
   messageId?: string;
 }
 
-/** A file to deliver. `path` is readable by the adapter itself, which uploads the bytes. */
+/** A file to deliver: the bytes the guard read, not a path the adapter reads itself (F06, #45). */
 export interface FileRef {
   /** The file name the owner sees, including its extension. */
   name: string;
-  /** Absolute path on the core machine (a staged file or a handoff-folder file, F08, S41). */
-  path?: string;
+  /**
+   * The bytes read from the checked file before delivery; a channel sends these and never reads a
+   * path again, so swapping the file after the check cannot redirect it (#45).
+   */
+  bytes?: Uint8Array;
   /** MIME type, when known; channels that care use it to pick photo or document. */
   mediaType?: string;
 }
@@ -77,7 +80,7 @@ export type OutboundPart =
   | {
       /** A document to attach. */
       kind: 'file';
-      /** The file to send; a missing path makes the adapter skip it. */
+      /** The file to send; no bytes makes the adapter skip it. */
       fileRef: FileRef;
       /** Text to show with the file. */
       caption?: string;
@@ -119,8 +122,8 @@ export type OutboundPart =
 
 /**
  * Why a message is sent: `final` answers the turn, `question` asks the owner something (a card or a
- * check-in), `update` is meant to replace an earlier message while work runs, and `nudge` to open a
- * conversation proactively. The runtime sends only `final` and `question` today.
+ * check-in), `update` replaces an earlier message while work runs (F04's `ReplyComposer`), and `nudge`
+ * opens a conversation proactively (F17). The runtime sends only `final` and `question` today.
  */
 export type OutboundIntent = 'update' | 'final' | 'question' | 'nudge';
 

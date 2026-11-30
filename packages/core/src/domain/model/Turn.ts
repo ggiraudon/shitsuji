@@ -44,7 +44,10 @@ export interface TurnProps {
   status: TurnStatus;
   /** When it was queued. */
   createdAt: Date;
-  /** Reserved: the turn that caused this one. Persisted, but nothing sets it yet. */
+  /**
+   * Reserved for F15's delegations: the turn that caused this one. The column exists and is read
+   * back, but nothing sets it until helper turns exist.
+   */
   parentTurnId?: TurnId;
   /** Do not start before this time (scheduled or delayed turns); the scheduler skips it until then. */
   startAfter?: Date;
@@ -147,8 +150,10 @@ export class Turn {
   }
 
   /**
-   * The turn asked the owner a question or needs an approval. It ends here: the question is stored as
-   * the reply and the owner's next message starts a fresh `resume` turn rather than reviving this one.
+   * The turn asked the owner a question — the budget check-in or Take control (F04). It ends here: the
+   * question is stored as the reply and the owner's next message starts a fresh `resume` turn rather
+   * than reviving this one. An approval does not use this: its tool call blocks inside the still-running
+   * turn (F11).
    */
   wait(at: Date): void {
     this.transition('waiting');

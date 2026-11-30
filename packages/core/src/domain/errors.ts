@@ -58,35 +58,6 @@ export class ProviderError extends ShitsujiError {
 }
 
 /**
- * A tool was called with arguments that do not match its schema. The pipeline currently reports that
- * as a `ToolOutcome` of kind `error` with reason `invalid_input`, so nothing throws this yet.
- */
-export class ToolInputError extends ShitsujiError {
-  /** The subclass name, as `Error.name` and `toJSON` report it. */
-  override readonly name = 'ToolInputError';
-  constructor(
-    /** The tool's dotted name, so the message and details say which call failed. */
-    readonly tool: string,
-    message: string,
-    details?: Record<string, unknown>,
-  ) {
-    super('tool_input_invalid', message, { tool, ...details });
-  }
-}
-
-/**
- * A policy check refused an action. The trust service returns a `deny` verdict instead of throwing, and
- * the pipeline reports it as a tool error, so nothing throws this yet.
- */
-export class PolicyDenied extends ShitsujiError {
-  /** The subclass name, as `Error.name` and `toJSON` report it. */
-  override readonly name = 'PolicyDenied';
-  constructor(message: string, details?: Record<string, unknown>) {
-    super('policy_denied', message, details);
-  }
-}
-
-/**
  * A model request was refused before it was sent because the budget would not cover it (F22). Thrown
  * by `BudgetService.reserve`, so the turn fails with a reason the owner can act on.
  */
@@ -95,6 +66,23 @@ export class BudgetExceeded extends ShitsujiError {
   override readonly name = 'BudgetExceeded';
   constructor(message: string, details?: Record<string, unknown>) {
     super('budget_exceeded', message, details);
+  }
+}
+
+/**
+ * A file a tool result named may not leave core: it is not inside the workspace or the handoff folder
+ * (F06, #45). Delivery drops that file, logs this and still sends the rest of the reply.
+ */
+export class OutboundFileRefused extends ShitsujiError {
+  /** The subclass name, as `Error.name` and `toJSON` report it. */
+  override readonly name = 'OutboundFileRefused';
+  constructor(
+    /** The path the tool result named, as it was given. */
+    readonly path: string,
+    /** Why it was refused, in words the log can show. */
+    reason: string,
+  ) {
+    super('outbound_file_refused', `Refusing to send ${path}: ${reason}`, { path });
   }
 }
 

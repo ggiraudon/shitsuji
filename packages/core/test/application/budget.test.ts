@@ -151,7 +151,7 @@ describe('BudgetService (F22, S27)', () => {
 
     await budget.release(reservation);
 
-    expect((await budget.spentThisMonth()).isZero()).toBe(true);
+    expect((await budget.spentThisMonth()).micros).toBe(0);
   });
 });
 
@@ -275,7 +275,7 @@ describe('BudgetedModelProvider (S27)', () => {
     expect(rows[0]).toMatchObject({ background: false, sessionId: 's1' });
     expect(rows[0]!.cost!.micros).toBe(20);
     expect((await budget.spentThisMonth()).micros).toBe(20);
-    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).isZero()).toBe(true);
+    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).micros).toBe(0);
   });
 
   it('releases the hold when the request fails before it finishes', async () => {
@@ -285,8 +285,8 @@ describe('BudgetedModelProvider (S27)', () => {
 
     await expect(collect(provider.stream(requestFor(false)))).rejects.toThrow('connection lost');
 
-    expect((await budget.spentThisMonth()).isZero()).toBe(true);
-    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).isZero()).toBe(true);
+    expect((await budget.spentThisMonth()).micros).toBe(0);
+    expect((await repos.budget.heldSince(OWNER, new Date(0), 'USD')).micros).toBe(0);
     expect(log.records.some((r) => r.level === 'error')).toBe(false); // releasing is routine
   });
 

@@ -18,16 +18,6 @@ export type ToolEffect =
   | 'external' // acts on the outside world (send an email, post, submit a form)
   | 'payment'; // spends money
 
-/** The effects as a runtime list, so code can iterate them; keep it in step with {@link ToolEffect}. */
-export const TOOL_EFFECTS: readonly ToolEffect[] = [
-  'read',
-  'compute',
-  'write_local',
-  'write_self',
-  'external',
-  'payment',
-];
-
 /**
  * Where the tool runs. `core` is this process, `workspace` is the agent's sandbox, `desktop` is the GUI
  * in that sandbox and `mcp` an MCP server; the last two are declared for F10 and MCP tools, which do
@@ -41,6 +31,11 @@ export interface TrustBasis {
   kind: 'policy' | 'rule' | 'quote' | 'owner' | 'none';
   /** The rule's id, the quoted words or the policy line, when there is one to show. */
   detail?: string;
+  /**
+   * The owner's sentence the quote was cut from, so the receipt shows the context and the owner can
+   * see what allowed the action (#48). Only set with `kind: 'quote'`.
+   */
+  source?: string;
 }
 
 /** What the trust policy decided about one call (F11, S34). */
@@ -202,7 +197,10 @@ export function effectOf<I>(tool: Tool<I>, args: I): ToolEffect {
 
 /** A file a tool asked to attach to the turn's reply (F06, S33). */
 export interface OutboundFile {
-  /** Absolute path on the core machine; the channel adapter reads it. */
+  /**
+   * Absolute path on the core machine; the channel adapter reads it. Delivery checks it is inside the
+   * workspace or the handoff folder before it leaves core (#45), so a tool cannot name any file.
+   */
   path: string;
   /** The file name the owner sees, including its extension. */
   name: string;
@@ -215,7 +213,8 @@ export interface OutboundFile {
 /**
  * The files a tool result asks to attach; an ordinary result has none. Entries missing a `path` or
  * `name` are dropped rather than failing the call, because the field comes from tool-provided
- * `data`, not from a schema.
+ * `data`, not from a schema. These paths are not trusted: delivery confines each one to the workspace
+ * and the handoff folder before a channel reads it (#45).
  */
 export function outboundFiles(outcome: ToolOutcome): OutboundFile[] {
   const files = outcome.data?.files;

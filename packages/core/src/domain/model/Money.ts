@@ -55,11 +55,6 @@ export class Money {
     return Math.sign(this.micros - other.micros) as -1 | 0 | 1;
   }
 
-  /** True when the amount is exactly zero. */
-  isZero(): boolean {
-    return this.micros === 0;
-  }
-
   /** "0.0123 USD": up to 6 decimals, trailing zeros trimmed, at least 2. */
   toString(): string {
     const fixed = this.amount.toFixed(6).replace(/0+$/, '');

@@ -19,7 +19,7 @@ import type { BuiltContext, ContextBuilder } from '../context/ContextBuilder.js'
 import type { ModelResponse } from '../modelCalls.js';
 import type { ModelRouter } from '../models/ModelRouter.js';
 import type { BudgetService } from '../budget/BudgetService.js';
-import type { SoulSource } from '../soul/SoulService.js';
+import type { SoulReader } from '../soul/SoulService.js';
 import type { ToolCatalog } from '../tools/ToolCatalog.js';
 import { outcomeText, type ToolPipeline } from '../tools/ToolPipeline.js';
 import type { OutboundFile, ToolImage } from '../../ports/Tool.js';
@@ -51,7 +51,7 @@ export interface TurnRunnerDeps {
   /** Builds each model call's context: header, history with context notes, tail (F04). */
   context: ContextBuilder;
   /** The SOUL this turn runs with; absent in tests that do not care. */
-  soul?: SoulSource;
+  soul?: SoulReader;
   /** Checks the check-in limit; absent when the run has no budget (unit tests). */
   budget?: BudgetService;
   /** Overrides for the per-session-kind step limits. */
