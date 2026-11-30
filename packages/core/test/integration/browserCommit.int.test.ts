@@ -103,8 +103,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             self.send_html("<title>Done</title><main><h1>Done</h1></main>")
 
-class Server(socketserver.TCPServer):
+class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
+    daemon_threads = True
 
 with Server(("127.0.0.1", port), Handler) as httpd:
     httpd.serve_forever()

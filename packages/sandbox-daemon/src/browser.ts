@@ -238,7 +238,17 @@ export class BrowserService {
   ): Promise<BrowserPageStateReply> {
     const slot = this.sessionOf(sessionId);
     return this.run(slot, async () => {
-      await slot.page!.goto(url, { waitUntil, timeout: this.options.timeoutMs });
+      try {
+        await slot.page!.goto(url, { waitUntil, timeout: this.options.timeoutMs });
+      } catch (error) {
+        // A Playwright navigation error is safe to show: the URL is the model's own and the message
+        // names the network failure, not a host path.
+        throw new SandboxHttpError(
+          502,
+          'internal',
+          `The page could not be loaded: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
       slot.revision += 1;
       slot.url = slot.page!.url();
       slot.title = await slot.page!.title();
