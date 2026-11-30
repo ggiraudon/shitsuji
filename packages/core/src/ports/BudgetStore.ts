@@ -1,3 +1,4 @@
+import { ConfigError } from '../domain/errors.js';
 import type { OwnerId, SessionId, TurnId } from '../domain/model/ids.js';
 import type { Money } from '../domain/model/Money.js';
 import type { Transaction } from './Repositories.js';
@@ -72,15 +73,21 @@ export type ReserveOutcome =
 
 /**
  * A price in another currency cannot be compared without a rate we do not have. Called by both budget
- * adapters before they touch the stored totals; throws a `TypeError` naming both currencies.
+ * adapters before they touch the stored totals; the two currencies come from config, so a mismatch is
+ * a `ConfigError` naming every currency involved, not a failed request.
  */
 export function assertSameCurrency(amount: Money, limits: BudgetLimits): void {
   if (
     limits.monthly.currency !== amount.currency ||
     limits.background.currency !== amount.currency
   ) {
-    throw new TypeError(
+    throw new ConfigError(
       `Budget limits are in ${limits.monthly.currency}, but the request is in ${amount.currency}`,
+      {
+        limitCurrency: limits.monthly.currency,
+        backgroundCurrency: limits.background.currency,
+        requestCurrency: amount.currency,
+      },
     );
   }
 }

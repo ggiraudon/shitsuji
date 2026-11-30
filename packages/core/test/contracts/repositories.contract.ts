@@ -3,6 +3,7 @@
  * and against Postgres in integration tests, so both behave the same.
  */
 import { describe, expect, it } from 'vitest';
+import { ConfigError } from '../../src/domain/errors.js';
 import {
   asId,
   newId,
@@ -495,6 +496,23 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
         reserved: false,
         reason: 'monthly_limit',
       });
+    });
+
+    it('budget: refuses a limit in another currency as a config error', async () => {
+      const repos = await create();
+
+      await expect(
+        repos.budget.reserve({
+          ownerId: owner,
+          id: 'hold-eur',
+          amount: Money.of(0.5, 'EUR'),
+          background: true,
+          enforce: true,
+          since: at(0),
+          limits: { monthly: Money.of(1), background: Money.of(1) },
+          now: at(1),
+        }),
+      ).rejects.toBeInstanceOf(ConfigError);
     });
 
     it('budget: lets only one of two concurrent reservations through', async () => {
