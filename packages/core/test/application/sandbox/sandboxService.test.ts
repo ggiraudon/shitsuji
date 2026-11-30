@@ -9,6 +9,7 @@ import { SandboxUnavailable } from '../../../src/domain/errors.js';
 import { asId, type OwnerId, type ToolCallId } from '../../../src/domain/model/ids.js';
 import type { Tool, ToolContext } from '../../../src/ports/Tool.js';
 import type {
+  BrowserCapability,
   DesktopCapability,
   ExecEvent,
   LeaseRequest,
@@ -153,6 +154,25 @@ const fakeDesktop = (accessibility: boolean): DesktopCapability =>
     actOnElement: async () => ({ action: 'click', role: 'button', window: '', app: 'thunar' }),
     accessibilityStatus: async () => ({ helper: true, apps: [], missing: [] }),
   }) satisfies DesktopCapability;
+
+/** A browser capability for registration tests; no call here reaches it. */
+const fakeBrowser = (): BrowserCapability => ({
+  cdp: true,
+  open: async () => ({
+    navigate: async () => ({ url: 'about:blank', title: '', revision: 0 }),
+    screenshot: async () => ({
+      mediaType: 'image/png',
+      data: new Uint8Array(),
+      width: 1280,
+      height: 720,
+      originalWidth: 1920,
+      originalHeight: 1080,
+      scale: 2 / 3,
+      frameHash: 'a'.repeat(64),
+    }),
+    close: async () => undefined,
+  }),
+});
 
 describe('SandboxService (F08, S40)', () => {
   it('registers the file tools, and no exec, for a driver without exec', async () => {
@@ -507,5 +527,32 @@ describe('SandboxService (F08, S40)', () => {
     const { sandbox: without } = build(withDesktop);
     await without.start();
     expect(names(without)).not.toContain('computer.request_takeover');
+  });
+
+  it('registers browser.request_takeover only for a browser and a control service (S60)', async () => {
+    const withBrowser = driver(
+      {
+        files: { roots: ['/workspace'] },
+        browser: { cdp: true, persistentProfiles: true },
+        egress: { lanBlocked: true, credentialSwap: false },
+      },
+      { files: fakeFiles(), browser: fakeBrowser() },
+    );
+    const control = {
+      mode: 'agent' as const,
+      requestByAgent: async () => ({ ok: false, message: 'no' }),
+      abandonAgentRequest: () => undefined,
+    };
+
+    const { sandbox } = build(withBrowser);
+    sandbox.setTakeControl(control);
+    await sandbox.start();
+    expect(names(sandbox)).toContain('browser.request_takeover');
+    // The desktop tool stays absent: this sandbox has no desktop.
+    expect(names(sandbox)).not.toContain('computer.request_takeover');
+
+    const { sandbox: without } = build(withBrowser);
+    await without.start();
+    expect(names(without)).not.toContain('browser.request_takeover');
   });
 });
