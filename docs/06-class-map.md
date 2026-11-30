@@ -98,8 +98,6 @@ classDiagram
     +details
   }
   class ProviderError
-  class ToolInputError
-  class PolicyDenied
   class SandboxUnavailable
 
   createShitsuji ..> Shitsuji
@@ -116,8 +114,6 @@ classDiagram
   Logger <|.. PrettyLogger
   Clock <|.. SystemClock
   ShitsujiError <|-- ProviderError
-  ShitsujiError <|-- ToolInputError
-  ShitsujiError <|-- PolicyDenied
   ShitsujiError <|-- SandboxUnavailable
 ```
 
@@ -349,6 +345,10 @@ classDiagram
   class Compactor {
     +compactIfNeeded(session, turn, transcript, window) Compaction
   }
+  class SoulReader {
+    <<interface>>
+    +current(sessionKind) SoulRevision
+  }
   class SoulService {
     +current(sessionKind) SoulRevision
     +confirmEdit() SoulRevision
@@ -368,7 +368,8 @@ classDiagram
 
   TurnScheduler --> TurnRunner
   TurnRunner --> ContextBuilder
-  TurnRunner --> SoulService : the turn's revision
+  TurnRunner --> SoulReader : the turn's revision
+  SoulReader <|.. SoulService
   TurnRunner --> ModelRouter
   TurnRunner --> ToolPipeline
   TurnRunner --> SteeringInbox

@@ -58,35 +58,6 @@ export class ProviderError extends ShitsujiError {
 }
 
 /**
- * A tool was called with arguments that do not match its schema. The pipeline currently reports that
- * as a `ToolOutcome` of kind `error` with reason `invalid_input`, so nothing throws this yet.
- */
-export class ToolInputError extends ShitsujiError {
-  /** The subclass name, as `Error.name` and `toJSON` report it. */
-  override readonly name = 'ToolInputError';
-  constructor(
-    /** The tool's dotted name, so the message and details say which call failed. */
-    readonly tool: string,
-    message: string,
-    details?: Record<string, unknown>,
-  ) {
-    super('tool_input_invalid', message, { tool, ...details });
-  }
-}
-
-/**
- * A policy check refused an action. The trust service returns a `deny` verdict instead of throwing, and
- * the pipeline reports it as a tool error, so nothing throws this yet.
- */
-export class PolicyDenied extends ShitsujiError {
-  /** The subclass name, as `Error.name` and `toJSON` report it. */
-  override readonly name = 'PolicyDenied';
-  constructor(message: string, details?: Record<string, unknown>) {
-    super('policy_denied', message, details);
-  }
-}
-
-/**
  * A model request was refused before it was sent because the budget would not cover it (F22). Thrown
  * by `BudgetService.reserve`, so the turn fails with a reason the owner can act on.
  */

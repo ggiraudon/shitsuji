@@ -44,7 +44,10 @@ export interface TurnProps {
   status: TurnStatus;
   /** When it was queued. */
   createdAt: Date;
-  /** Reserved: the turn that caused this one. Persisted, but nothing sets it yet. */
+  /**
+   * Reserved for F15's delegations: the turn that caused this one. The column exists and is read
+   * back, but nothing sets it until helper turns exist.
+   */
   parentTurnId?: TurnId;
   /** Do not start before this time (scheduled or delayed turns); the scheduler skips it until then. */
   startAfter?: Date;

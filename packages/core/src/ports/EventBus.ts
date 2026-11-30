@@ -21,22 +21,6 @@ export interface ShitsujiEvents {
     /** The agent whose runtime created it, as `AgentOptions.name`. */
     agentId: string;
   };
-  /** Reserved: a session setting changed. No publisher yet. */
-  'session.updated': {
-    /** The session that changed. */
-    sessionId: string;
-    /** What happened, e.g. `summary`. */
-    action: string;
-    /** The setting's name, when the action changes one value. */
-    key?: string;
-    /** The new value, for display; never a secret. */
-    value?: string;
-  };
-  /** Reserved: a session ended. No publisher yet. */
-  'session.ended': {
-    /** The session that ended. */
-    sessionId: string;
-  };
   /** An owner message was stored; published before any turn runs. */
   'message.received': {
     /** The session the message was stored in. */

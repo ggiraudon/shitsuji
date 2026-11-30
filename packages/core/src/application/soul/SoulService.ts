@@ -16,8 +16,12 @@ import type { UnitOfWork } from '../../ports/Repositories.js';
 import type { SoulStore } from '../../ports/SoulStore.js';
 import type { TextFile } from '../../ports/TextFile.js';
 
-/** What a turn needs to know about the SOUL: the revision and the text for its session kind. */
-export interface SoulSource {
+/**
+ * What a turn needs to know about the SOUL: the revision and the text for its session kind.
+ * `SoulService` is its only implementation; the name is distinct from the domain's `SoulSource`,
+ * which says who published a revision.
+ */
+export interface SoulReader {
   /**
    * The revision a turn fixes at its start, assembled for the session kind; the turn does not re-read
    * it later, so a revision confirmed mid-turn waits for the next one.
@@ -73,7 +77,7 @@ export interface SoulView {
  * turns an edit of the SOUL.md export into a new revision once confirmed. The database holds the
  * real copy; a revision takes effect at the next turn, never in the middle of one.
  */
-export class SoulService implements SoulSource {
+export class SoulService implements SoulReader {
   constructor(
     /** Storage, the unit of work and the optional export; `createShitsuji` builds it once. */
     private readonly deps: SoulServiceDeps,
