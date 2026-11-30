@@ -122,3 +122,29 @@ describe('the browser deadline with a stuck launch (F09, S57)', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 });
+
+describe('the browser folders (F09, S57)', () => {
+  it('reports the browser unavailable instead of crashing when the profiles root cannot exist', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-ro-'));
+    const blocker = path.join(root, 'blocker');
+    fs.writeFileSync(blocker, 'not a folder');
+    const logs: string[] = [];
+    const service = new BrowserService(
+      {
+        profilesRoot: path.join(blocker, 'profiles'),
+        downloadsDir: path.join(root, 'downloads'),
+        chromiumPath: '/does/not/exist',
+        display: ':0',
+        timeoutMs: 5,
+        log: (_level, message) => logs.push(message),
+      },
+      async () => {
+        throw new Error('unused');
+      },
+    );
+
+    expect(service.start()).toBe(false);
+    expect(logs.join(' ')).toMatch(/not writable/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});

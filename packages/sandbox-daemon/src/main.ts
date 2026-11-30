@@ -82,12 +82,11 @@ async function main(): Promise<void> {
           log,
         })
       : undefined;
-  if (browser) {
-    browser.start();
-    log('info', 'The browser is available');
-  } else if (config.desktopEnabled) {
-    log('warn', 'Chromium is missing; the browser capability is unavailable.');
-  }
+  // A read-only profiles folder (no volume mounted) only costs the browser capability; sandboxd and
+  // the desktop still start, and /capabilities simply omits `browser`.
+  const activeBrowser = browser?.start() ? browser : undefined;
+  if (activeBrowser) log('info', 'The browser is available');
+  else if (config.desktopEnabled) log('warn', 'The browser capability is unavailable.');
   const server = createSandboxServer({
     token: config.token,
     files: new SandboxFilesService(paths),
@@ -95,7 +94,7 @@ async function main(): Promise<void> {
     maxBodyBytes: config.maxBodyBytes,
     vncPasswordsFile: config.vncPasswordsFile,
     ...(a11y && { a11y }),
-    ...(browser && { browser }),
+    ...(activeBrowser && { browser: activeBrowser }),
     ...(config.desktopEnabled && {
       desktop: new DesktopService({
         display: config.display,
@@ -126,7 +125,7 @@ async function main(): Promise<void> {
   const stop = () => {
     exec.stopAll();
     a11y?.stop();
-    void browser?.stop();
+    void activeBrowser?.stop();
     server.close(() => process.exit(0));
   };
   process.on('SIGINT', stop);

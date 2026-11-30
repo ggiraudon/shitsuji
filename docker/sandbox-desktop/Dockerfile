@@ -78,6 +78,12 @@ RUN apt-get update \
 # strips them; do it again after installing, and never add a capability.
 RUN find / -xdev -perm -4000 -exec chmod u-s {} +
 
+# The browser profiles root (F09, S57). Compose mounts a volume here; without one the image directory
+# is still there (read-only at runtime), so the desktop hook has nothing to create.
+RUN mkdir -p /data/browser-profiles \
+ && chown 1001:1000 /data/browser-profiles \
+ && chmod 0700 /data/browser-profiles
+
 RUN mkdir -p /etc/supervisor/conf.d
 COPY --chmod=0755 docker/sandbox-desktop/sandbox-desktop /usr/local/bin/sandbox-desktop
 COPY --chmod=0755 docker/sandbox-desktop/start-sandboxd /usr/local/bin/start-sandboxd

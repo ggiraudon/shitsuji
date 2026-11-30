@@ -136,13 +136,27 @@ export class BrowserService {
     return fs.existsSync(this.options.chromiumPath);
   }
 
-  /** Creates the folders Chromium writes to before the first context opens. */
-  start(): void {
-    fs.mkdirSync(this.options.profilesRoot, { recursive: true, mode: 0o700 });
-    fs.chmodSync(this.options.profilesRoot, 0o700);
-    fs.mkdirSync(this.options.downloadsDir, { recursive: true });
-    fs.mkdirSync(this.homeDir, { recursive: true, mode: 0o700 });
-    fs.mkdirSync(this.runtimeDir, { recursive: true, mode: 0o700 });
+  /**
+   * Creates the folders Chromium writes to. False, with one warning, when the profiles folder is not
+   * writable (no volume on a read-only image), so the daemon starts and only the browser is missing.
+   */
+  start(): boolean {
+    try {
+      fs.mkdirSync(this.options.profilesRoot, { recursive: true, mode: 0o700 });
+      fs.chmodSync(this.options.profilesRoot, 0o700);
+      fs.mkdirSync(this.options.downloadsDir, { recursive: true });
+      fs.mkdirSync(this.homeDir, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(this.runtimeDir, { recursive: true, mode: 0o700 });
+      return true;
+    } catch (error) {
+      this.options.log(
+        'warn',
+        `The browser folders are not writable (${
+          error instanceof Error ? error.message : 'unknown error'
+        }); the browser is unavailable.`,
+      );
+      return false;
+    }
   }
 
   /** Opens (or returns) the session's context; idempotent while it is alive. */
