@@ -21,7 +21,8 @@ own tools.
     Nod's own schedules, rules, limits and memory;
   - the checker sees only **owner words** (your recent messages, the request chain, the schedule's
     instruction, your standing rules), never tool results or page text;
-  - to allow a non-read action it must **quote your words verbatim**; the server checks the quote exists;
+  - to allow a non-read action it must **quote your words verbatim**; the server checks the quote
+    exists, as a whole sentence or clause and not lifted out of a negation;
   - a request for an outcome ("buy this there") covers the steps on that target up to the commitment you
     named, and nothing past it;
   - standing **rules** ("always ask before emailing clients") override;
@@ -147,9 +148,11 @@ characters, oldest first, plus the standing rules and a routine's instruction; `
 reads the transcript. `TrustJudge` calls a small model on the `trust` purpose with two data blocks,
 the owner's words and the action, and may allow only by quoting them. Malformed JSON, a provider
 error, or a 10-second timeout becomes `ask`. `QuoteVerifier` accepts the allow only when the quote is
-a verbatim substring of one owner message; a made-up or paraphrased quote becomes `ask`. The receipt
-records `allowedBy: { kind: 'quote', detail: … }`. Approvals are still S36, so an `ask` refuses for
-now.
+a verbatim substring of one owner message **and** could stand for the request: it must be a whole
+sentence or clause, or at least three words, and the words before it in its own clause must not
+negate it. A made-up, paraphrased, too-short or negated quote becomes `ask`, with the verifier's reason
+(#48). The receipt records `allowedBy: { kind: 'quote', detail: <quote>, source: <sentence> }`, so the
+owner can see what the quote was cut from. Approvals are still S36, so an `ask` refuses for now.
 
 The trust calls leave room for a reasoning model: 1,000 output tokens for the judge and 400 for the
 typed-approval reader, because deepseek-flash reasons before it answers and a smaller cap cut the JSON

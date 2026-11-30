@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SandboxFilesService } from '../src/files.js';
 import { SandboxHttpError } from '../src/errors.js';
 import { SandboxPaths } from '../src/paths.js';
+import { removeTempDir } from './tempDir.js';
 
 let base: string;
 let files: SandboxFilesService;
@@ -19,7 +20,7 @@ beforeEach(async () => {
   files = new SandboxFilesService(paths);
 });
 
-afterEach(() => fs.rmSync(base, { recursive: true, force: true }));
+afterEach(() => removeTempDir(base));
 
 const codeOf = async (promise: Promise<unknown>) => {
   const error = await promise.catch((e: unknown) => e);

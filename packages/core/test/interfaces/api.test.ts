@@ -23,7 +23,7 @@ import {
 import { Approval } from '../../src/domain/model/Approval.js';
 import type { InboundMessage, InboundResult } from '../../src/ports/ChannelAdapter.js';
 import type { Tool } from '../../src/ports/Tool.js';
-import { createApi } from '../../src/interfaces/http/createApi.js';
+import { createApi, toActivityReceipt } from '../../src/interfaces/http/createApi.js';
 import {
   routerFor,
   ScriptedProvider,
@@ -191,6 +191,30 @@ describe('HTTP API', () => {
     } finally {
       await fs.rm(dataDir, { recursive: true, force: true });
     }
+  });
+
+  it('shows the owner sentence behind a quote in a receipt (#48)', () => {
+    const receipt = toActivityReceipt({
+      turnId: asId<TurnId>('turn-1'),
+      kind: 'tool_end',
+      data: {
+        tool: 'mail.send',
+        toolCallId: 'c1',
+        outcome: 'ok',
+        allowedBy: {
+          kind: 'quote',
+          detail: 'email Bob about the invoice',
+          source: 'Please email Bob about the invoice.',
+        },
+      },
+      at: new Date(0),
+    });
+
+    expect(receipt.allowedBy).toMatchObject({
+      kind: 'quote',
+      detail: 'email Bob about the invoice',
+      source: 'Please email Bob about the invoice.',
+    });
   });
 
   it('lists tool receipts with their effect, target, outcome and what allowed them (S29)', async () => {

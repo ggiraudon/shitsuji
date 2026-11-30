@@ -34,7 +34,13 @@ describe('InProcessEventBus', () => {
     const { bus } = setup();
     const handler = vi.fn();
     bus.subscribe('tool.called', handler);
-    bus.publish('tool.result', { sessionId: 's', toolName: 't', toolCallId: 'c', success: true });
+    bus.publish('tool.result', {
+      turnId: 't',
+      sessionId: 's',
+      toolName: 't',
+      toolCallId: 'c',
+      success: true,
+    });
     expect(handler).not.toHaveBeenCalled();
   });
 
@@ -45,7 +51,7 @@ describe('InProcessEventBus', () => {
     bus.subscribePattern('tool.*', (_p, e) => void tools.push(e.type));
     bus.subscribePattern('*', (_p, e) => void all.push(e.type));
 
-    bus.publish('tool.called', { sessionId: 's', toolName: 't', toolCallId: 'c' });
+    bus.publish('tool.called', { turnId: 'r', sessionId: 's', toolName: 't', toolCallId: 'c' });
     bus.publish('session.ended', { sessionId: 's' });
 
     expect(tools).toEqual(['tool.called']);
