@@ -149,6 +149,7 @@ export function createApi(deps: ApiDeps): Hono {
       ownerId: deps.ownerId,
       clock: deps.clock,
       log: deps.log,
+      webSessionOf: auth.sessionOf,
       ...(upgradeWebSocket && { upgradeWebSocket }),
     });
   }
