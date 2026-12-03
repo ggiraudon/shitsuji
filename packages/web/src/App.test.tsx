@@ -4,6 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
+// The Computer tab's noVNC client is exercised in its own tests; here it is only a route target.
+vi.mock('./computer/ComputerView', () => ({
+  ComputerView: () => <div data-testid="computer-view">The desktop</div>,
+}));
+
 /** A minimal fetch response: the client reads only `ok` and `status`. */
 function response(status: number): Response {
   return { ok: status >= 200 && status < 300, status } as Response;
@@ -123,6 +128,18 @@ describe('app shell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Chat' }));
     expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it('sends the old /desktop bookmark to the Computer tab (S67)', async () => {
+    const fetchMock = mockFetch();
+    fetchMock.mockResolvedValueOnce(response(204));
+    renderApp(['/desktop']);
+
+    await signIn();
+
+    expect(await screen.findByRole('heading', { name: 'Computer' })).toBeInTheDocument();
+    expect(screen.getByTestId('computer-view')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Computer' })).toHaveClass('active');
   });
 
   it('keeps a bookmarked tab through sign-in', async () => {
