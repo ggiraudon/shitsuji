@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { BrowserActRequest } from '@shitsuji/sandbox-protocol';
 import type { BrowserContext } from 'playwright-core';
 import { BrowserService, profileDirFor, SerialQueue } from '../src/browser.js';
 import type { BrowserLauncher } from '../src/browser.js';
@@ -57,7 +58,7 @@ describe('the browser profile folder (F09, S57)', () => {
     const launcher: BrowserLauncher = async (dir) => {
       dirs.push(dir);
       return {
-        pages: () => [{}],
+        pages: () => [{ on: () => undefined, mainFrame: () => ({}) }],
         newCDPSession: async () => ({}),
         close: async () => undefined,
       } as unknown as BrowserContext;
@@ -102,6 +103,9 @@ describe('the browser deadline (F09, S57)', () => {
       goto: async () => undefined,
       title: async () => 'Fixture',
       viewportSize: () => ({ width: 1920, height: 1080 }),
+      waitForLoadState: async () => undefined,
+      on: () => undefined,
+      mainFrame: () => ({}),
     };
     const context = {
       pages: () => [page],
@@ -204,6 +208,9 @@ describe('browser reading and refs (F09, S58)', () => {
         },
         goBack: async () => ({ ok: true }),
         viewportSize: () => ({ width: 1920, height: 1080 }),
+        waitForLoadState: async () => undefined,
+        on: () => undefined,
+        mainFrame: () => ({}),
         evaluate: async () => ({
           url,
           title: 'Example page',
@@ -349,6 +356,297 @@ describe('browser reading and refs (F09, S58)', () => {
       wentBack: true,
     });
     await expect(service.snapshot('s58', { offset: 1, snapshot: 's1' })).rejects.toThrow(/stale/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe('acting on a page (F09, S59)', () => {
+  const serviceWithState = () => {
+    const state = {
+      url: 'https://shop.example/checkout',
+      title: 'Checkout',
+      email: '',
+      selected: false,
+      clicked: false,
+      navigateOnClick: false,
+      dialogOnClick: false,
+      uploaded: [] as string[],
+      dialogHandler: undefined as
+        | ((dialog: {
+            type: () => string;
+            message: () => string;
+            accept: (text?: string) => Promise<void>;
+            dismiss: () => Promise<void>;
+          }) => void)
+        | undefined,
+      navigationHandlers: [] as (() => void)[],
+      facts: {
+        href: undefined as string | undefined,
+        form: { method: 'post', action: 'https://shop.example/order' } as
+          { method: string; action: string } | undefined,
+        cookieBanner: false,
+        payment: false,
+      },
+    };
+    const ax = () => ({
+      nodes: [
+        { nodeId: '1', role: { value: 'RootWebArea' }, name: { value: state.title } },
+        {
+          nodeId: '2',
+          parentId: '1',
+          role: { value: 'textbox' },
+          name: { value: 'Email' },
+          value: { value: state.email },
+          backendDOMNodeId: 10,
+        },
+        {
+          nodeId: '3',
+          parentId: '1',
+          role: { value: 'button' },
+          name: { value: state.navigateOnClick ? 'Orders' : 'Place order' },
+          backendDOMNodeId: 11,
+        },
+        {
+          nodeId: '4',
+          parentId: '1',
+          role: { value: 'StaticText' },
+          name: { value: 'Your order' },
+          backendDOMNodeId: 12,
+        },
+      ],
+    });
+    const dom = {
+      documents: [
+        {
+          scrollOffsetY: 0,
+          nodes: { backendNodeId: [1, 10, 11, 12] },
+          layout: {
+            nodeIndex: [0, 1, 2, 3],
+            bounds: [
+              { x: 0, y: 0, width: 1920, height: 1080 },
+              { x: 10, y: 20, width: 300, height: 24 },
+              { x: 10, y: 60, width: 120, height: 30 },
+              { x: 10, y: 100, width: 200, height: 20 },
+            ],
+          },
+        },
+      ],
+    };
+    const page = {
+      url: () => state.url,
+      title: async () => state.title,
+      goto: async (url: string) => {
+        state.url = url;
+      },
+      goBack: async () => ({ ok: true }),
+      viewportSize: () => ({ width: 1920, height: 1080 }),
+      waitForLoadState: async () => undefined,
+      on: (event: string, handler: unknown) => {
+        if (event === 'dialog') state.dialogHandler = handler as typeof state.dialogHandler;
+        if (event === 'framenavigated') state.navigationHandlers.push(handler as () => void);
+      },
+      mainFrame: () => 'main',
+      waitForTimeout: async () => undefined,
+      keyboard: {
+        type: async (text: string) => {
+          state.email = state.selected ? text : `${state.email}${text}`;
+          state.selected = false;
+        },
+        press: async (key: string) => {
+          if (key === 'Backspace') state.email = '';
+        },
+      },
+    };
+    const cdp = {
+      send: async (method: string, params?: Record<string, unknown>) => {
+        switch (method) {
+          case 'Accessibility.getFullAXTree':
+            return ax();
+          case 'DOMSnapshot.captureSnapshot':
+            return dom;
+          case 'DOM.resolveNode':
+            return { object: { objectId: `obj-${String(params?.backendNodeId)}` } };
+          case 'Runtime.callFunctionOn': {
+            const fn = String(params?.functionDeclaration ?? '');
+            if (fn.includes('this.focus')) {
+              state.selected = true;
+              return { result: {} };
+            }
+            if (fn.includes('this.options')) {
+              return {
+                result: {
+                  value: {
+                    value: String((params?.arguments as { value?: unknown }[])?.[0]?.value ?? ''),
+                  },
+                },
+              };
+            }
+            if (fn.includes('this.checked')) {
+              return {
+                result: {
+                  value: {
+                    checked: Boolean((params?.arguments as { value?: unknown }[])?.[0]?.value),
+                  },
+                },
+              };
+            }
+            if (fn.includes('el.closest')) return { result: { value: state.facts } };
+            return { result: {} };
+          }
+          case 'DOM.getBoxModel':
+            return { model: { content: [10, 60, 130, 60, 130, 90, 10, 90] } };
+          case 'Input.dispatchMouseEvent':
+            if (params?.type === 'mouseReleased') {
+              state.clicked = true;
+              if (state.dialogOnClick && state.dialogHandler) {
+                state.dialogHandler({
+                  type: () => 'confirm',
+                  message: () => 'Delete this item?',
+                  accept: async () => undefined,
+                  dismiss: async () => undefined,
+                });
+              }
+              if (state.navigateOnClick) {
+                state.url = 'https://shop.example/orders';
+                state.title = 'Orders';
+                for (const handler of state.navigationHandlers) handler();
+              }
+            }
+            return {};
+          case 'Runtime.evaluate':
+            return { result: { objectId: 'active' } };
+          case 'DOM.describeNode':
+            return { node: { backendNodeId: 10 } };
+          case 'DOM.setFileInputFiles':
+            state.uploaded = (params?.files as string[]) ?? [];
+            return {};
+          case 'Runtime.releaseObject':
+            return {};
+          default:
+            throw new Error(`unexpected CDP method ${method}`);
+        }
+      },
+    };
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-s59-'));
+    const service = new BrowserService(
+      {
+        profilesRoot: root,
+        downloadsDir: path.join(root, 'downloads'),
+        chromiumPath: '/does/not/exist',
+        display: ':0',
+        timeoutMs: 1_000,
+        log: () => undefined,
+      },
+      async () =>
+        ({
+          pages: () => [page],
+          newCDPSession: async () => cdp,
+          close: async () => undefined,
+        }) as unknown as BrowserContext,
+    );
+    service.start();
+    return { service, state, root };
+  };
+
+  const request = (
+    steps: BrowserActRequest['steps'],
+    extra: Partial<BrowserActRequest> = {},
+  ): BrowserActRequest => ({ sessionId: 's59', snapshot: 's1', steps, ...extra });
+
+  it('types into a field, keeps the snapshot id and reports a small changed diff', async () => {
+    const { service, state, root } = serviceWithState();
+    await service.open('s59');
+    await service.navigate('s59', state.url);
+    const first = await service.snapshot('s59');
+    expect(first.snapshot).toBe('s1');
+
+    const change = await service.act(
+      's59',
+      request([{ kind: 'type', ref: 'e1', text: 'buyer@example.com' }]),
+    );
+    expect(state.email).toBe('buyer@example.com');
+    expect(change.revision).toBe(1);
+    expect(change.snapshot).toBeUndefined();
+    expect(change.steps[0]).toMatchObject({ kind: 'type', ref: 'e1' });
+    expect(change.changed).toEqual(['- textbox "Email" value="buyer@example.com" @e1']);
+    // The same snapshot id and refs still work for the next step of a batch.
+    expect((await service.snapshot('s59', { offset: 1, snapshot: 's1' })).snapshot).toBe('s1');
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('clicks through CDP and returns a fresh full snapshot after a navigation', async () => {
+    const { service, state, root } = serviceWithState();
+    state.navigateOnClick = true;
+    await service.open('s59');
+    await service.navigate('s59', state.url);
+    await service.snapshot('s59');
+
+    const change = await service.act('s59', request([{ kind: 'click', ref: 'e2' }]));
+    expect(state.clicked).toBe(true);
+    expect(change.revision).toBe(2);
+    expect(change.url).toBe('https://shop.example/orders');
+    expect(change.title).toBe('Orders');
+    expect(change.snapshot?.snapshot).toBe('s2');
+    // The old ref is stale after the navigation.
+    await expect(
+      service.act('s59', request([{ kind: 'type', ref: 'e1', text: 'x' }])),
+    ).rejects.toThrow(/stale|take a new snapshot/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reports a dialog the click opened, and answers it on the next call', async () => {
+    const { service, state, root } = serviceWithState();
+    state.dialogOnClick = true;
+    await service.open('s59');
+    await service.navigate('s59', state.url);
+    await service.snapshot('s59');
+
+    const opened = await service.act('s59', request([{ kind: 'click', ref: 'e2' }]));
+    expect(opened.dialog).toEqual({ type: 'confirm', text: 'Delete this item?' });
+    expect(opened.snapshot).toBeUndefined();
+
+    const answered = await service.act(
+      's59',
+      request([{ kind: 'dialog', accept: false }], { snapshot: undefined }),
+    );
+    expect(answered.steps[0]!.status).toBe('Dismissed the dialog');
+    expect(answered.dialog).toBeUndefined();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reads the target facts for the classifier without page text', async () => {
+    const { service, state, root } = serviceWithState();
+    await service.open('s59');
+    await service.navigate('s59', state.url);
+    await service.snapshot('s59');
+
+    const target = await service.inspectTarget('s59', {
+      sessionId: 's59',
+      snapshot: 's1',
+      ref: 'e2',
+    });
+    expect(target).toMatchObject({
+      role: 'button',
+      name: 'Place order',
+      form: { method: 'post', action: 'https://shop.example/order' },
+      cookieBanner: false,
+      payment: false,
+    });
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('uploads a file only from the sandbox folders', async () => {
+    const { service, state, root } = serviceWithState();
+    await service.open('s59');
+    await service.navigate('s59', state.url);
+    await service.snapshot('s59');
+    const file = path.join(root, 'cv.pdf');
+    fs.writeFileSync(file, 'pdf');
+
+    await expect(
+      service.act('s59', request([{ kind: 'upload', ref: 'e1', path: file }])),
+    ).rejects.toThrow(/outside the sandbox/);
+    // A workspace file is allowed; this test only proves the confinement, not Chromium's read.
     fs.rmSync(root, { recursive: true, force: true });
   });
 });

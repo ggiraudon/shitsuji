@@ -448,6 +448,24 @@ describe('desktop viewer (S51)', () => {
     },
   );
 
+  it.runIf(available)('accepts the web session on the Computer tab routes (S67)', async () => {
+    const signInWeb = await fetch(`${api.url}/api/sign-in`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: api.url },
+      body: JSON.stringify({ key: KEY }),
+    });
+    expect(signInWeb.status).toBe(200);
+    const cookie = signInWeb.headers.getSetCookie()[0]!.split(';')[0]!;
+
+    const page = await fetch(`${api.url}/desktop`, { headers: { cookie }, redirect: 'manual' });
+    expect(page.status).toBe(302);
+    expect(page.headers.get('location')).toBe('/computer');
+
+    const status = await fetch(`${api.url}/desktop/status`, { headers: { cookie } });
+    expect(status.status).toBe(200);
+    expect(await status.json()).toMatchObject({ mode: 'agent' });
+  });
+
   it.runIf(available)(
     'takes control, relays full input and closes every full stream on Give back (S55)',
     async () => {

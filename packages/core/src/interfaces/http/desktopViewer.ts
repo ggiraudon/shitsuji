@@ -61,6 +61,12 @@ export interface ViewerDeps {
   cookieTtlMs?: number;
   /** The client address used for login throttling; defaults to the socket's peer address. */
   clientAddress?: (c: Context) => string;
+  /**
+   * The S63 web session, when this request carries one. The Computer tab uses the SPA's session
+   * cookie instead of asking for the owner key a second time; `/desktop` itself then redirects to
+   * the tab (S67). The viewer's own cookie still works for the standalone page.
+   */
+  webSessionOf?: (c: Context) => OwnerSession | undefined;
   /** Built by `@hono/node-ws`; omitted in REST-only unit tests. */
   upgradeWebSocket?: UpgradeWebSocket;
 }
@@ -108,8 +114,13 @@ export function registerViewer(app: Hono, deps: ViewerDeps): void {
     if (mode === 'agent') closeFull();
   });
 
-  const sessionOf = (c: Context): OwnerSession | undefined =>
+  const viewerSessionOf = (c: Context): OwnerSession | undefined =>
     sessions.get(getCookie(c, VIEWER_COOKIE), deps.ownerId);
+
+  // The web UI signs in once (S63) and uses the same relay and control routes from its Computer
+  // tab (S67); an older viewer cookie still works for the standalone page.
+  const sessionOf = (c: Context): OwnerSession | undefined =>
+    viewerSessionOf(c) ?? deps.webSessionOf?.(c);
 
   const requireSession = (c: Context) => {
     if (sessionOf(c)) return undefined;
@@ -158,6 +169,9 @@ export function registerViewer(app: Hono, deps: ViewerDeps): void {
   });
 
   app.get('/desktop', (c) => {
+    // A signed-in web UI goes to the Computer tab (S67); the standalone viewer keeps working for
+    // anyone who signed in at /desktop/login.
+    if (deps.webSessionOf?.(c)) return c.redirect('/computer', 302);
     const denied = requireSession(c);
     if (denied) return denied;
     return c.html(viewerPage(), 200, SECURITY_HEADERS);

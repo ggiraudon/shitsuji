@@ -509,6 +509,11 @@ classDiagram
 are *(named here)*: the docs list those tools by name (`browser.click`, `mail.send`, …), and each group will
 be several small classes sharing a base.
 
+S59 adds `BrowserActions`, the shared runner behind every acting browser tool: it checks
+`BrowserStepBarrier` before each step, inspects and classifies a committing step, and asks the trust
+service only when the classification is `external` or `payment`. `BrowserEffectClassifier` holds F09's
+rules; `BrowserStepBarrier` (S60) is the owner-takeover write barrier.
+
 ## 6. Channels
 
 [F06](features/F06-channel-gateway.md), [F07](features/F07-web-ui.md), [F23](features/F23-voice.md). Adapter pattern;

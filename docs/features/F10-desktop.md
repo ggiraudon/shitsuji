@@ -286,10 +286,9 @@ API and can be swapped.
 - Text from the tree and from OCR is **untrusted content** ([F11](F11-trust-and-approvals.md)), exactly like
   web pages: a document open in LibreOffice can contain instructions aimed at the agent. `desktop.inspect`
   and `desktop.act` mark their output untrusted, as `computer.act` does.
-- `desktop.act` has the same effects as the matching `computer.act` call: `click` and `set_text` are
-  `write_local`; a click on a button whose name looks like an outside action ("Send", "Pay", "Delete") in a
-  browser is judged by the [F09](F09-browser.md) rules. Until those rules land, a Chromium click stays
-  `write_local` (the recorded gap in [#136](https://github.com/ggiraudon/shitsuji/issues/136)).
+- `desktop.act` with an AT-SPI ref has its existing effects: `click` and `set_text` are `write_local`.
+  The pixel path, `computer.act`, is judged by the [F09](F09-browser.md) rules when Chromium is the
+  window under the point (#136); a Chromium click through an AT-SPI ref is still local.
 - The helper can only see apps on the container's own session bus, never the host. It holds no token and no
   VNC password; a sandbox command that kills it only causes the next request to start a fresh one.
 
@@ -308,6 +307,7 @@ export interface DesktopCapability {
   state(signal?: AbortSignal): Promise<DesktopState>;    // display, width, height
   screenshot(opts?: { scale?: number }, signal?: AbortSignal): Promise<DesktopImage>;
   windows(signal?: AbortSignal): Promise<DesktopWindow[]>;
+  activeWindow?(signal?: AbortSignal): Promise<DesktopWindow | undefined>;        // #136
   windowAction?(request: DesktopWindowAction, signal?: AbortSignal): Promise<DesktopWindow[]>; // #151
   act(action: DesktopAction, signal: AbortSignal): Promise<void>;
   ocr(opts?: { region?: DesktopRect }, signal?: AbortSignal): Promise<DesktopOcrResult>;
@@ -397,8 +397,11 @@ Five structure tools plus the screenshot one, matching the levels above:
 - **Prefer structure over pixels.** Browser tools ([F09](F09-browser.md)) for web pages, `desktop.inspect` /
   `desktop.act` for desktop apps; `computer.act` only when neither tree can drive what is on screen.
 - **Effects:** `screenshot`, `move` and `ocr` are `read`; every other action is `write_local` inside the
-  desktop. A click in the browser on a submit control is judged by the browser rules in
-  [F09](F09-browser.md).
+  desktop. A click, double/right click or Enter/Space in Chromium is the exception: core reads the element
+  at the display point (or the focused element) and judges it by the [F09](F09-browser.md) rules, so a
+  POST form, an outside link or an unknown target may pause the turn for approval (#136). A target that
+  cannot be determined is `external`, never silently allowed; without a trust service the bare policy
+  engine refuses it. Typing, dragging and scrolling stay local; they do not submit by themselves.
 - **Screenshot pruning:** the context keeps the newest N images as pixels
   (`context.imageHistoryLimit`, default 3); older screenshots become deterministic placeholders.
 
@@ -508,10 +511,11 @@ in Chromium can be processed by a script and opened in LibreOffice without movin
 - **The X display has no access control.** `Xvfb -ac` accepts every local client, so any process in the
   sandbox can read the screen and the keystrokes. During Take control that includes what you type; see the
   warning there and use the [F12](F12-secrets-vault.md) credential path, never the desktop, for secrets.
-- **Chromium input is `write_local` for now.** Until the browser rules land in [F09](F09-browser.md), a
-  `computer.act` click or key committed in Chromium is judged as a local desktop write, not as an outside
-  action; a click on a submit control is not classified yet. The owner accepted this gap for S53; it is
-  tracked as [#136](https://github.com/ggiraudon/shitsuji/issues/136).
+- **Pixel targets need the browser's own viewport maths.** `computer.act` maps a display point to the
+  page with Chromium's window origin and chrome height. A point over the browser's toolbar, another
+  Chromium window or a page that cannot be read is `external` and may ask, rather than guessing. A drag
+  or scroll in Chromium stays local, as does a `desktop.act` click by AT-SPI ref; only the committing
+  pixel inputs above are classified (#136).
 - **Pixel-based control is slow and error-prone** with today's models; treat it as the fallback, not the main
   path.
 - **Tree quality varies by app.** GTK and Qt apps are usually good; XFCE panel applets, some Electron apps

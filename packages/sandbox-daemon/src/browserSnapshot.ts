@@ -61,6 +61,23 @@ export interface SnapshotQuery {
   exact?: boolean;
 }
 
+/** What changed in a page after an action, so core can answer with a small diff (S59). */
+export interface SnapshotDiff {
+  /** The registered snapshot after the merge; refs from before the action still resolve. */
+  captured: CapturedSnapshot;
+  /** New interactive elements, as snapshot lines with their fresh refs. */
+  added: string[];
+  /** Interactive elements that went away, as the lines the previous snapshot showed. */
+  removed: string[];
+  /** Interactive elements whose value or label changed, with their existing refs. */
+  changed: string[];
+  /** True when the diff is too large to be a useful report; the caller sends a fresh snapshot. */
+  tooLarge: boolean;
+}
+
+/** A diff larger than this is not worth sending line by line; a fresh snapshot replaces it (F09). */
+export const BROWSER_DIFF_LIMIT = 50;
+
 /** The roles a model can act on (F09): links, buttons, fields, menus and options. */
 const INTERACTIVE_ROLES = new Set([
   'button',
@@ -194,6 +211,80 @@ export function assignSnapshotRefs(nodes: readonly BrowserSnapshotNode[]): Brows
     next += 1;
     return { ...node, ref: `e${next}` };
   });
+}
+
+/**
+ * Folds a fresh AX tree into the registered snapshot after an action that did not navigate (S59).
+ * A node that is still there keeps its ref, so the next step of a batch can use refs from the tree it
+ * already has; only a new interactive element gets a new ref. The caller decides whether the change is
+ * small enough to report as a diff or should become a fresh snapshot.
+ */
+export function mergeCapturedSnapshot(
+  previous: CapturedSnapshot,
+  fresh: readonly BrowserSnapshotNode[],
+  options: { limit?: number } = {},
+): SnapshotDiff {
+  const limit = options.limit ?? BROWSER_DIFF_LIMIT;
+  const before = new Map<number, BrowserSnapshotNode>();
+  for (const node of previous.nodes) {
+    if (node.backendNodeId !== undefined) before.set(node.backendNodeId, node);
+  }
+  let nextRef =
+    previous.nodes.reduce((max, node) => {
+      const value = node.ref ? Number.parseInt(node.ref.slice(1), 10) : 0;
+      return Number.isFinite(value) ? Math.max(max, value) : max;
+    }, 0) + 1;
+
+  const nodes: BrowserSnapshotNode[] = [];
+  const added: string[] = [];
+  const changed: string[] = [];
+  const seen = new Set<number>();
+  for (const node of fresh) {
+    const old = node.backendNodeId !== undefined ? before.get(node.backendNodeId) : undefined;
+    if (old?.ref) {
+      seen.add(node.backendNodeId!);
+      const merged = { ...node, ref: old.ref };
+      nodes.push(merged);
+      if (old.interactive && !sameNode(old, merged)) changed.push(snapshotLine(merged));
+      continue;
+    }
+    if (node.interactive) {
+      const withRef = { ...node, ref: `e${nextRef++}` };
+      nodes.push(withRef);
+      added.push(snapshotLine(withRef));
+      if (node.backendNodeId !== undefined) seen.add(node.backendNodeId);
+      continue;
+    }
+    nodes.push(node);
+    if (node.backendNodeId !== undefined) seen.add(node.backendNodeId);
+  }
+
+  const removed: string[] = [];
+  for (const node of previous.nodes) {
+    if (!node.interactive) continue;
+    if (node.backendNodeId !== undefined && seen.has(node.backendNodeId)) continue;
+    removed.push(snapshotLine(node));
+  }
+
+  const tooLarge = added.length + removed.length + changed.length > limit;
+  return {
+    captured: { ...previous, nodes },
+    added,
+    removed,
+    changed,
+    tooLarge,
+  };
+}
+
+/** True when a node's label, value or shown state did not change. */
+function sameNode(a: BrowserSnapshotNode, b: BrowserSnapshotNode): boolean {
+  return (
+    a.role === b.role &&
+    (a.name ?? '') === (b.name ?? '') &&
+    (a.value ?? '') === (b.value ?? '') &&
+    (a.states ?? []).join(',') === (b.states ?? []).join(',') &&
+    a.level === b.level
+  );
 }
 
 /** The lines in the order the model should read them: viewport, other interactive, text. */
