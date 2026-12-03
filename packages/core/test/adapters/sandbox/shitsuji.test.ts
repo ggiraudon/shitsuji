@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { capabilitiesReplySchema, SANDBOX_ROUTES } from '@shitsuji/sandbox-protocol';
 import { MemoryLogger } from '../../../src/adapters/logging/loggers.js';
 import {
+  DESKTOP_OCR_TIMEOUT_MS,
   SandboxClient,
   SandboxRequestError,
   ShitsujiBrowser,
@@ -354,6 +355,23 @@ describe('shitsuji desktop (S53)', () => {
       { route: '/desktop/input/keyboard', body: { action: 'type', text: 'hello' } },
       { route: '/desktop/ocr', body: {} },
     ]);
+  });
+
+  it('waits longer for OCR than the daemon may take to capture and read the screen (#197)', async () => {
+    const timeouts: (number | undefined)[] = [];
+    const client = {
+      call: async (_route: string, _schema: unknown, _body?: unknown, timeoutMs?: number) => {
+        timeouts.push(timeoutMs);
+        return { text: 'slow runner' };
+      },
+    } as unknown as SandboxClient;
+
+    await new ShitsujiDesktop(client, false).ocr();
+
+    // sandboxd allows 20 s for the capture and 20 s for tesseract; the 10 s default cut a slow
+    // CI runner's OCR off while the daemon was still working.
+    expect(timeouts[0]).toBe(DESKTOP_OCR_TIMEOUT_MS);
+    expect(DESKTOP_OCR_TIMEOUT_MS).toBeGreaterThan(40_000);
   });
 
   it('maps the accessibility routes and keeps the refs and snapshot intact (S54)', async () => {
