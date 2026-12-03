@@ -1,8 +1,12 @@
 import {
+  browserBackReplySchema,
   browserCloseReplySchema,
+  browserFindReplySchema,
   browserNavigateReplySchema,
   browserOpenReplySchema,
+  browserReadReplySchema,
   browserScreenshotReplySchema,
+  browserSnapshotReplySchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
@@ -42,9 +46,14 @@ import type { z } from 'zod';
 import { SandboxUnavailable } from '../../../domain/errors.js';
 import type { SessionId } from '../../../domain/model/ids.js';
 import type {
+  BrowserBackState,
   BrowserCapability,
+  BrowserFindQuery,
+  BrowserFindResult,
   BrowserImage,
+  BrowserPageSnapshot,
   BrowserPageState,
+  BrowserPageText,
   BrowserSession,
   DesktopA11yActRequest,
   DesktopA11yActResult,
@@ -683,7 +692,7 @@ export class ShitsujiBrowser implements BrowserCapability {
   }
 }
 
-/** One open context: navigation, the viewport screenshot and closing. */
+/** One open context: navigation, reading, the viewport screenshot and closing. */
 class ShitsujiBrowserSession implements BrowserSession {
   constructor(
     /** The HTTP client the session routes go through. */
@@ -710,6 +719,57 @@ class ShitsujiBrowserSession implements BrowserSession {
       BROWSER_CALL_TIMEOUT_MS,
     );
     return this.state;
+  }
+
+  /** One budgeted snapshot page with `@eN` refs (S58). */
+  async snapshot(opts: { offset?: number; snapshot?: string } = {}): Promise<BrowserPageSnapshot> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.browserSnapshot,
+      browserSnapshotReplySchema,
+      {
+        sessionId: this.sessionId,
+        ...(opts.offset !== undefined && { offset: opts.offset }),
+        ...(opts.snapshot && { snapshot: opts.snapshot }),
+      },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    this.state = { url: reply.url, title: reply.title, revision: reply.revision };
+    return reply;
+  }
+
+  /** Visible main-content text, with no tree and no refs (S58). */
+  async read(opts: { offset?: number } = {}): Promise<BrowserPageText> {
+    return this.client.call(
+      SANDBOX_ROUTES.browserRead,
+      browserReadReplySchema,
+      {
+        sessionId: this.sessionId,
+        ...(opts.offset !== undefined && { offset: opts.offset }),
+      },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+  }
+
+  /** A name/role answer from the current snapshot (S58). */
+  async find(query: BrowserFindQuery): Promise<BrowserFindResult> {
+    return this.client.call(
+      SANDBOX_ROUTES.browserFind,
+      browserFindReplySchema,
+      { sessionId: this.sessionId, ...query },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+  }
+
+  /** Goes back one history entry (S58). */
+  async back(): Promise<BrowserBackState> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.browserBack,
+      browserBackReplySchema,
+      { sessionId: this.sessionId },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    this.state = { url: reply.url, title: reply.title, revision: reply.revision };
+    return reply;
   }
 
   /** A scaled PNG of the page viewport, with the frame hash a duplicate check uses. */

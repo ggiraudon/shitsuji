@@ -248,7 +248,10 @@ describe('workspace.exec', () => {
     };
     return new WorkspaceExecTool(
       ws,
-      new HostExec({ maxTimeoutMs: options.maxTimeoutSeconds * 1000 }),
+      new HostExec({
+        maxTimeoutMs: options.maxTimeoutSeconds * 1000,
+        childPath: process.env.PATH ?? '',
+      }),
       options,
     );
   };
@@ -294,6 +297,37 @@ describe('workspace.exec', () => {
     });
   });
 
+  it('gives the child the injected PATH, not the process one', async () => {
+    const injected = path.join(base, 'injected-bin');
+    const tool = new WorkspaceExecTool(
+      ws,
+      new HostExec({ maxTimeoutMs: 60_000, childPath: injected }),
+      { defaultTimeoutSeconds: 20, maxTimeoutSeconds: 60, maxOutputBytes: 10_000 },
+    );
+    const out = await tool.run(
+      { program: node, args: ['-e', 'console.log(process.env.PATH)'], cwd: '.' },
+      ctx(),
+    );
+    expect(out.content).toBe(`exit code 0\n${injected}`);
+  });
+
+  it('with no PATH from composition, still runs an absolute program and misses a bare name', async () => {
+    const tool = new WorkspaceExecTool(ws, new HostExec({ maxTimeoutMs: 60_000, childPath: '' }), {
+      defaultTimeoutSeconds: 20,
+      maxTimeoutSeconds: 60,
+      maxOutputBytes: 10_000,
+    });
+    expect(
+      await tool.run({ program: node, args: ['-e', 'console.log("ok")'], cwd: '.' }, ctx()),
+    ).toMatchObject({ isError: false, content: 'exit code 0\nok' });
+    expect(
+      await tool.run({ program: 'shitsuji-no-such-program', args: [], cwd: '.' }, ctx()),
+    ).toMatchObject({
+      isError: true,
+      content: 'Program not found: shitsuji-no-such-program',
+    });
+  });
+
   it('refuses a working folder outside the workspace', async () => {
     await expect(exec().run({ program: node, args: [], cwd: '..' }, ctx())).rejects.toThrow(
       /outside/,
@@ -313,7 +347,10 @@ describe('workspace.exec', () => {
     const options = { defaultTimeoutSeconds: 20, maxTimeoutSeconds: 60, maxOutputBytes: 200 };
     const tool = new WorkspaceExecTool(
       ws,
-      new HostExec({ maxTimeoutMs: options.maxTimeoutSeconds * 1000 }),
+      new HostExec({
+        maxTimeoutMs: options.maxTimeoutSeconds * 1000,
+        childPath: process.env.PATH ?? '',
+      }),
       options,
     );
     const out = await tool.run(
@@ -344,7 +381,10 @@ describe('workspace.exec', () => {
     const options = { defaultTimeoutSeconds: 20, maxTimeoutSeconds: 60, maxOutputBytes: 200 };
     const tool = new WorkspaceExecTool(
       ws,
-      new HostExec({ maxTimeoutMs: options.maxTimeoutSeconds * 1000 }),
+      new HostExec({
+        maxTimeoutMs: options.maxTimeoutSeconds * 1000,
+        childPath: process.env.PATH ?? '',
+      }),
       options,
     );
     const call = () =>

@@ -191,3 +191,164 @@ describe('the browser folders (F09, S57)', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 });
+
+describe('browser reading and refs (F09, S58)', () => {
+  const pageFixture = () => {
+    let url = 'https://example.com/start';
+    return {
+      page: {
+        url: () => url,
+        title: async () => 'Example page',
+        goto: async (next: string) => {
+          url = next;
+        },
+        goBack: async () => ({ ok: true }),
+        viewportSize: () => ({ width: 1920, height: 1080 }),
+        evaluate: async () => ({
+          url,
+          title: 'Example page',
+          text: 'Opening hours: 9 to 17.\n\nClosed on Sunday.',
+        }),
+      },
+      setUrl: (next: string) => {
+        url = next;
+      },
+    };
+  };
+
+  const serviceWith = (page: ReturnType<typeof pageFixture>['page']) => {
+    const ax = {
+      nodes: [
+        { nodeId: '1', role: { value: 'RootWebArea' }, name: { value: 'Example page' } },
+        {
+          nodeId: '2',
+          parentId: '1',
+          role: { value: 'link' },
+          name: { value: 'Hours' },
+          backendDOMNodeId: 42,
+        },
+        {
+          nodeId: '3',
+          parentId: '1',
+          role: { value: 'StaticText' },
+          name: { value: 'Opening hours: 9 to 17.' },
+          backendDOMNodeId: 43,
+        },
+      ],
+    };
+    const dom = {
+      documents: [
+        {
+          scrollOffsetY: 0,
+          nodes: { backendNodeId: [40, 42, 43] },
+          layout: {
+            nodeIndex: [0, 1, 2],
+            bounds: [
+              { x: 0, y: 0, width: 1920, height: 1080 },
+              { x: 10, y: 20, width: 100, height: 20 },
+              { x: 10, y: 60, width: 400, height: 20 },
+            ],
+          },
+        },
+      ],
+    };
+    const cdp = {
+      send: async (method: string) => {
+        if (method === 'Accessibility.getFullAXTree') return ax;
+        return dom;
+      },
+    };
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shitsuji-browser-s58-'));
+    const service = new BrowserService(
+      {
+        profilesRoot: root,
+        downloadsDir: path.join(root, 'downloads'),
+        chromiumPath: '/does/not/exist',
+        display: ':0',
+        timeoutMs: 1_000,
+        log: () => undefined,
+      },
+      async () =>
+        ({
+          pages: () => [page],
+          newCDPSession: async () => cdp,
+          close: async () => undefined,
+        }) as unknown as BrowserContext,
+    );
+    service.start();
+    return { service, root };
+  };
+
+  it('captures a snapshot, pages it by offset and refuses a ref after a navigation', async () => {
+    const fixture = pageFixture();
+    const { service, root } = serviceWith(fixture.page);
+    await service.open('s58');
+    const state = await service.navigate('s58', 'https://example.com/start');
+    expect(state.revision).toBe(1);
+
+    const snapshot = await service.snapshot('s58');
+    expect(snapshot.snapshot).toBe('s1');
+    expect(snapshot.revision).toBe(1);
+    expect(snapshot.lines).toEqual(['- link "Hours" @e1', '- text "Opening hours: 9 to 17."']);
+    expect(snapshot.interactive).toBe(1);
+    expect(snapshot.truncated).toBe(false);
+
+    expect(
+      await service.resolveRef('s58', { snapshot: 's1', revision: 1, ref: 'e1' }),
+    ).toMatchObject({ backendNodeId: 42, role: 'link', name: 'Hours' });
+    await expect(
+      service.resolveRef('s58', { snapshot: 's1', revision: 2, ref: 'e1' }),
+    ).rejects.toThrow(/stale/);
+    await expect(
+      service.resolveRef('s58', { snapshot: 's1', revision: 1, ref: 'e2' }),
+    ).rejects.toThrow(/take a new snapshot/);
+
+    await service.navigate('s58', 'https://example.com/next');
+    await expect(
+      service.resolveRef('s58', { snapshot: 's1', revision: 1, ref: 'e1' }),
+    ).rejects.toThrow(/stale/);
+    // Continuing the snapshot after the page moved is refused rather than mixing two pages.
+    await expect(service.snapshot('s58', { offset: 1, snapshot: 's1' })).rejects.toThrow(/stale/);
+
+    const next = await service.snapshot('s58');
+    expect(next.snapshot).toBe('s2');
+    expect(next.revision).toBe(2);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('answers find from the registered snapshot and reads text without a tree', async () => {
+    const fixture = pageFixture();
+    const { service, root } = serviceWith(fixture.page);
+    await service.open('s58');
+    await service.navigate('s58', 'https://example.com/start');
+
+    const found = await service.find('s58', { name: 'hours' });
+    expect(found.snapshot).toBe('s1');
+    expect(found.lines).toEqual(['- link "Hours" @e1', '- text "Opening hours: 9 to 17."']);
+    expect(found.total).toBe(2);
+
+    const read = await service.read('s58');
+    expect(read.text).toContain('Opening hours: 9 to 17.');
+    expect(read.truncated).toBe(false);
+    expect(read.offset).toBe(0);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('goes back, moves the revision and drops the old snapshot', async () => {
+    const fixture = pageFixture();
+    const { service, root } = serviceWith(fixture.page);
+    await service.open('s58');
+    await service.navigate('s58', 'https://example.com/start');
+    await service.snapshot('s58');
+
+    fixture.setUrl('https://example.com/previous');
+    const back = await service.back('s58');
+    expect(back).toMatchObject({
+      url: 'https://example.com/previous',
+      revision: 2,
+      wentBack: true,
+    });
+    await expect(service.snapshot('s58', { offset: 1, snapshot: 's1' })).rejects.toThrow(/stale/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+});

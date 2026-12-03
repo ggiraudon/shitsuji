@@ -6,14 +6,22 @@ import {
   SANDBOX_ROUTES,
   SANDBOX_TOKEN_HEADER,
   capabilitiesReplySchema,
+  browserBackReplySchema,
+  browserBackRequestSchema,
   browserCloseReplySchema,
   browserCloseRequestSchema,
+  browserFindReplySchema,
+  browserFindRequestSchema,
   browserNavigateReplySchema,
   browserNavigateRequestSchema,
   browserOpenReplySchema,
   browserOpenRequestSchema,
+  browserReadReplySchema,
+  browserReadRequestSchema,
   browserScreenshotReplySchema,
   browserScreenshotRequestSchema,
+  browserSnapshotReplySchema,
+  browserSnapshotRequestSchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
@@ -300,6 +308,47 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
               mediaType: 'image/png',
               ...shot,
             }),
+          );
+        }
+        case SANDBOX_ROUTES.browserSnapshot: {
+          const request = parse(browserSnapshotRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserSnapshotReplySchema.parse(
+              await browser().snapshot(request.sessionId, {
+                ...(request.offset !== undefined && { offset: request.offset }),
+                ...(request.snapshot && { snapshot: request.snapshot }),
+              }),
+            ),
+          );
+        }
+        case SANDBOX_ROUTES.browserRead: {
+          const request = parse(browserReadRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserReadReplySchema.parse(
+              await browser().read(request.sessionId, {
+                ...(request.offset !== undefined && { offset: request.offset }),
+              }),
+            ),
+          );
+        }
+        case SANDBOX_ROUTES.browserFind: {
+          const request = parse(browserFindRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserFindReplySchema.parse(await browser().find(request.sessionId, request)),
+          );
+        }
+        case SANDBOX_ROUTES.browserBack: {
+          const request = parse(browserBackRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserBackReplySchema.parse(await browser().back(request.sessionId)),
           );
         }
         case SANDBOX_ROUTES.browserClose: {

@@ -2,8 +2,9 @@ import { serializeError } from '../../domain/errors.js';
 import type { Message } from '../../domain/model/Message.js';
 import { textOf } from '../../domain/model/Message.js';
 import type { Session } from '../../domain/model/Session.js';
+import { coveredCount } from '../../domain/model/Session.js';
 import type { Turn } from '../../domain/model/Turn.js';
-import type { SessionId, TurnId } from '../../domain/model/ids.js';
+import type { MessageId, SessionId, TurnId } from '../../domain/model/ids.js';
 import type { Clock } from '../../ports/Clock.js';
 import type { Logger } from '../../ports/Logger.js';
 import type { SessionRepository, TurnEventRepository } from '../../ports/Repositories.js';
@@ -14,12 +15,12 @@ const SUMMARY_WORDS = 200;
 /** How much of a tool result the summarise prompt keeps; trees are not worth carrying (#153). */
 const TOOL_HEAD_CHARS = 300;
 
-/** A fresh summary of the older transcript and how many of its messages it covers. */
+/** A fresh summary of the older transcript and the last message it covers. */
 export interface Compaction {
   /** The rolling summary after folding in the new messages. */
   summary: string;
-  /** How many of the session's oldest messages the summary now covers. */
-  count: number;
+  /** The id of the newest message the summary now covers: the new watermark. */
+  lastMessageId: MessageId;
 }
 
 /**
@@ -127,7 +128,7 @@ export class Compactor {
     signal?: AbortSignal,
   ): Promise<Compaction | undefined> {
     const limits = asBudget(budget);
-    const covered = Math.min(session.summaryCount ?? 0, transcript.length);
+    const covered = coveredCount(transcript, session.summaryMessageId);
     const uncovered = transcript.slice(covered);
     if (!this.needsCompaction(uncovered, limits)) return undefined;
     // A failed summary is not retried in the same turn, however many steps it has.
@@ -159,14 +160,15 @@ export class Compactor {
       count = end;
     }
     if (count === covered || !summary) return undefined;
-    await this.deps.sessions.setSummary(session.id, summary, count);
+    const lastMessageId = transcript[count - 1]!.id;
+    await this.deps.sessions.setSummary(session.id, summary, lastMessageId);
     this.compactedTurns.set(session.id, turn.id);
     this.deps.log.info('Compacted the transcript', {
       sessionId: session.id,
       summarisedMessages: count - covered,
-      summaryCount: count,
+      summaryMessageId: lastMessageId,
     });
-    return { summary, count };
+    return { summary, lastMessageId };
   }
 
   /** True when the transcript is over the message limit or past the window threshold. */

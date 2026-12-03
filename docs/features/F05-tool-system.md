@@ -79,6 +79,10 @@ Default order, each in its own class:
 
 The pipeline is built in the composition root, so tests can run a tool with only the middlewares they need.
 
+`OutputLimitMiddleware` caps one result at **32,000 characters**, keeping the head and tail and saving the
+full text as a workspace file. It was 20,000 until S58: a browser snapshot page is 24,000 and was being cut
+before the model saw a whole page, while the browser's own budget keeps ordinary results smaller.
+
 ### Deferred discovery
 
 A request carries **one** tools array, and providers put it at the very start of the cached prefix:
@@ -126,6 +130,9 @@ selectors (`workspace.*`, `mcp:gmail:*`). Exclude wins. An unknown selector sele
 | `ExecuteCommandTool` | `workspace.exec` in the sandbox; the prefix allowlist is removed because the container is the boundary |
 | `SystemInfoTool` | `system.status`: Shitsuji's own health, not the host's |
 | `WebSearchTool` | `web.search` behind a `SearchProvider` port (SearXNG container, Brave, Tavily…); `web.fetch` for readable page text; both `untrustedOutput` |
+
+`workspace.exec` runs with a rebuilt environment, never the host's: composition supplies `PATH` and the
+sandbox fixes `HOME` and `LANG` ([F08](F08-workspace-sandbox.md)).
 
 ## Acceptance criteria
 

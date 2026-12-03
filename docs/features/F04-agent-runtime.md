@@ -240,8 +240,11 @@ When the transcript approaches the chat model's context window (the token estima
 knows it) or, with no known window, passes the most messages a call sends (the history limit, 40), the
 `Compactor` summarises the messages **older than the open request** into the session's rolling summary.
 On the message limit alone it keeps the newest half visible, cut at the start of an exchange, so it
-doesn't run every turn. `sessions.summary_count` is the watermark: the messages a summary covers stay in
-the database but are no longer sent, so nothing is summarised twice.
+doesn't run every turn. `sessions.summary_message_id` is the watermark: the id of the newest message
+the summary covers, rather than a count, so withdrawing, deleting or inserting a message elsewhere
+cannot move it. The messages up to and including it stay in the database but are no longer sent, so
+nothing is summarised twice. If that message is no longer in the transcript, the watermark covers
+nothing and the next compaction rebuilds the summary from the start.
 
 A turn compacts **at most once**, in one round, so a long desktop turn cannot spend several steps on
 summarising; the watermark moves past one chunk and the next turn continues. The summarize request is

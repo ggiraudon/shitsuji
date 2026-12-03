@@ -70,8 +70,11 @@ DeepSeek is cheap, so defaults can be low; they are settings, not constants.
 How a request is checked (S27):
 
 - Before each model request, `BudgetService` reserves a conservative maximum: every character of the
-  prompt and tool schemas at three characters per token, plus the output the request allows, priced
-  from `models.catalog`.
+  prompt, tool schemas and earlier tool-call arguments at three characters per token, each image at
+  1,600 tokens (pixels, not the base64 payload, and above our 1,280 px screenshot cap), plus the output
+  the request allows. A model that advertises reasoning reserves a second output budget for thinking a
+  provider may bill separately (unless the request sets `reasoning: 'off'`). All priced from
+  `models.catalog`.
 - The store checks and inserts the hold atomically, under the owner's row lock, so parallel requests
   (and two cores) cannot overspend. The usage row replaces the hold when the request ends; a failed or
   stopped request releases it, and startup releases any hold left by a crash.
@@ -109,7 +112,8 @@ name, redacted and shortened arguments, effect, target, session, outcome, durati
 refused call is a receipt too, marked `denied` with the reason. The receipt path takes a redactor (identity
 until F12's vault exists), so arguments are masked before they are stored.
 
-`GET /api/activity?since=&limit=` lists the owner's recent `tool_end` receipts, newest first. The TUI's
+`GET /api/activity?since=&limit=` lists the owner's recent `tool_end` receipts, newest first. `since` must
+be an ISO date; `limit` is an integer from 1 to 500 (default 100), and any other query gets 400. The TUI's
 `/activity` shows the latest ten and `/usage` shows calls, tokens and the known cost from the ledger. The
 web UI's Usage screen (F07) will list the same receipts with CSV export. Workspace commands will also keep
 the exit code and the last 16 KB of redacted output (F08).

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InMemoryJobQueue } from '../../src/adapters/jobs/InMemoryJobQueue.js';
 import { InMemoryRepositories } from '../../src/adapters/memory/InMemoryRepositories.js';
 import { Agent } from '../../src/application/Agent.js';
@@ -314,6 +314,25 @@ describe('HTTP API', () => {
     expect((await app.request('/api/activity?since=nope', { headers: auth })).status).toBe(400);
     expect((await app.request('/api/usage?since=nope', { headers: auth })).status).toBe(400);
     expect((await app.request('/api/activity')).status).toBe(401);
+  });
+
+  it('validates the activity limit before it reaches the repository (#31)', async () => {
+    const { app, repos } = await setup();
+    const listRecent = vi.spyOn(repos.turnEvents, 'listRecent');
+
+    // Postgres rejects a negative LIMIT and the memory adapter slices wrongly, so none may pass.
+    for (const limit of ['-5', '0', '501', 'abc']) {
+      const res = await app.request(`/api/activity?limit=${limit}`, { headers: auth });
+      expect(res.status).toBe(400);
+    }
+    expect(listRecent).not.toHaveBeenCalled();
+
+    const res = await app.request('/api/activity?limit=5', { headers: auth });
+    expect(res.status).toBe(200);
+    expect(listRecent).toHaveBeenCalledWith('owner', expect.objectContaining({ limit: 5 }));
+
+    await app.request('/api/activity', { headers: auth });
+    expect(listRecent).toHaveBeenLastCalledWith('owner', expect.objectContaining({ limit: 100 }));
   });
 });
 
