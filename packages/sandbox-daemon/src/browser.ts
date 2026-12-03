@@ -387,7 +387,12 @@ export class BrowserService {
         if (slot.dialog && step.kind !== 'dialog') break;
       }
 
-      if (!slot.dialog && request.steps.some((step) => browserStepCommits(step) || step.kind === 'click' || step.kind === 'press')) {
+      if (
+        !slot.dialog &&
+        request.steps.some(
+          (step) => browserStepCommits(step) || step.kind === 'click' || step.kind === 'press',
+        )
+      ) {
         // Resolves at once when the document has settled; otherwise waits for the navigation a
         // click or Enter started, up to the settle budget. It never sleeps on a settled page.
         await page

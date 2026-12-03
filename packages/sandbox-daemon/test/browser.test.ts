@@ -103,6 +103,7 @@ describe('the browser deadline (F09, S57)', () => {
       goto: async () => undefined,
       title: async () => 'Fixture',
       viewportSize: () => ({ width: 1920, height: 1080 }),
+      waitForLoadState: async () => undefined,
       on: () => undefined,
       mainFrame: () => ({}),
     };
@@ -207,6 +208,7 @@ describe('browser reading and refs (F09, S58)', () => {
         },
         goBack: async () => ({ ok: true }),
         viewportSize: () => ({ width: 1920, height: 1080 }),
+        waitForLoadState: async () => undefined,
         on: () => undefined,
         mainFrame: () => ({}),
         evaluate: async () => ({
@@ -438,13 +440,13 @@ describe('acting on a page (F09, S59)', () => {
       },
       goBack: async () => ({ ok: true }),
       viewportSize: () => ({ width: 1920, height: 1080 }),
+      waitForLoadState: async () => undefined,
       on: (event: string, handler: unknown) => {
         if (event === 'dialog') state.dialogHandler = handler as typeof state.dialogHandler;
         if (event === 'framenavigated') state.navigationHandlers.push(handler as () => void);
       },
       mainFrame: () => 'main',
       waitForTimeout: async () => undefined,
-      waitForLoadState: async () => undefined,
       keyboard: {
         type: async (text: string) => {
           state.email = state.selected ? text : `${state.email}${text}`;
