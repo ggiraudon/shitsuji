@@ -42,7 +42,7 @@ HOME = """<title>Test shop</title><main>
 <form method="get" action="/search"><input name="q" aria-label="Search"><button type="submit">Search now</button></form>
 <p><a href="/order">Checkout</a> <a href="/hidden">Hidden text</a> <a href="https://example.com/offsite">Off-site</a></p>
 <div id="cookie-banner"><button type="button">Accept cookies</button>
-<form method="post" action="/consent"><button type="submit">Reject cookies</button></form></div>
+<button type="button">Reject cookies</button></div>
 </main>"""
 
 ORDER = """<title>Checkout</title><main><h1>Checkout</h1>
