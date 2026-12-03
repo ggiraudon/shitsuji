@@ -175,6 +175,32 @@ describe('sandboxd desktop service (S53)', () => {
     expect(inputs.at(-1)).toBe('new text');
   });
 
+  it('reports the focused window by its xdotool id (#136)', async () => {
+    const { runner } = fake();
+    const desktop = service({
+      ...runner,
+      async run(argv, options) {
+        if (argv[0] === 'xdotool' && argv[1] === 'getactivewindow') {
+          return ok('48234547\n');
+        }
+        return runner.run(argv, options);
+      },
+    });
+
+    await expect(desktop.activeWindow()).resolves.toEqual({
+      window: {
+        id: '0x02e00033',
+        desktop: 0,
+        x: 10,
+        y: 20,
+        width: 500,
+        height: 400,
+        title: 's53-folder - File Manager',
+        app: 'thunar',
+      },
+    });
+  });
+
   it('moves, resizes and focuses a window by id or title (#151)', async () => {
     const { runner, calls } = fake();
     const desktop = service(runner);

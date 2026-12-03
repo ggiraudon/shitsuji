@@ -78,6 +78,8 @@ interface State {
   soulFragments: { ownerId: OwnerId; fragment: SoulFragment }[];
   soulRevisions: { ownerId: OwnerId; revision: SoulRevision }[];
   budgetHolds: BudgetHoldRow[];
+  /** Claimed limit notices, keyed by owner, period start and kind (F22, #28). */
+  limitNotices: Set<string>;
   bindings: ChannelBinding[];
   approvals: ApprovalProps[];
 }
@@ -93,6 +95,7 @@ const emptyState = (): State => ({
   soulFragments: [],
   soulRevisions: [],
   budgetHolds: [],
+  limitNotices: new Set(),
   bindings: [],
   approvals: [],
 });
@@ -418,6 +421,12 @@ export class InMemoryRepositories implements Repositories {
         released++;
       }
       return released;
+    },
+    claimLimitNotice: async (input) => {
+      const key = `${input.ownerId}\u0000${input.periodStart.getTime()}\u0000${input.kind}`;
+      if (this.state.limitNotices.has(key)) return false;
+      this.state.limitNotices.add(key);
+      return true;
     },
   };
 

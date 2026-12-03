@@ -1,7 +1,12 @@
 import { BudgetExceeded, serializeError } from '../../domain/errors.js';
 import { newId, type OwnerId, type SessionId, type TurnId } from '../../domain/model/ids.js';
 import type { Money } from '../../domain/model/Money.js';
-import type { BudgetLimits, BudgetReservation, BudgetStore } from '../../ports/BudgetStore.js';
+import type {
+  BudgetLimitNoticeKind,
+  BudgetLimits,
+  BudgetReservation,
+  BudgetStore,
+} from '../../ports/BudgetStore.js';
 import type { Clock } from '../../ports/Clock.js';
 import type { Logger } from '../../ports/Logger.js';
 
@@ -150,6 +155,19 @@ export class BudgetService {
         error: serializeError(error),
       });
     }
+  }
+
+  /**
+   * Claims the owner's one notice for a limit in the current month. True only for the first claim, so
+   * the caller can deliver it once; delivery and `/usage` follow in #28 (b). `reserve` does not claim,
+   * so a refusal does not consume the month's notice before there is somewhere to send it.
+   */
+  async claimLimitNotice(reason: BudgetLimitNoticeKind): Promise<boolean> {
+    return this.deps.store.claimLimitNotice({
+      ownerId: this.deps.ownerId,
+      periodStart: monthStart(this.deps.clock.now()),
+      kind: reason,
+    });
   }
 
   /** Settled spend plus open holds since the start of the month. */

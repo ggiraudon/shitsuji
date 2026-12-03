@@ -238,6 +238,18 @@ export interface BudgetReservationsTable {
   ended_at: Timestamp | null;
 }
 
+/** Limit notices already claimed: one per owner, period and kind (F22, #28). */
+export interface BudgetLimitNoticesTable {
+  /** The owner to tell. */
+  owner_id: string;
+  /** The start of the calendar month. */
+  period_start: Timestamp;
+  /** Which limit was reached. */
+  kind: 'monthly_limit' | 'background_allowance';
+  /** When the notice was claimed; the database clock, for a row that is only ever inserted. */
+  noticed_at: Generated<Date>;
+}
+
 /** Approval cards; `action_hash` is what binds one to one exact action. */
 export interface ApprovalsTable {
   /** The card's id. */
@@ -296,6 +308,8 @@ export interface Database {
   soul_revisions: SoulRevisionsTable;
   /** Budget holds. */
   budget_reservations: BudgetReservationsTable;
+  /** Claimed limit notices, one per owner, month and limit. */
+  budget_limit_notices: BudgetLimitNoticesTable;
   /** Approval cards. */
   approvals: ApprovalsTable;
 }

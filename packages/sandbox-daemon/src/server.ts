@@ -22,12 +22,19 @@ import {
   browserScreenshotRequestSchema,
   browserSnapshotReplySchema,
   browserSnapshotRequestSchema,
+  browserActReplySchema,
+  browserActRequestSchema,
+  browserInputReplySchema,
+  browserInputRequestSchema,
+  browserInspectReplySchema,
+  browserInspectRequestSchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
   desktopA11yStatusReplySchema,
   desktopA11yTreeQuerySchema,
   desktopA11yTreeReplySchema,
+  desktopActiveWindowReplySchema,
   desktopClipboardReplySchema,
   desktopClipboardRequestSchema,
   desktopKeyboardRequestSchema,
@@ -171,6 +178,9 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
       }
       if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopWindows) {
         return send(res, 200, desktopWindowsReplySchema.parse(await desktop().windows()));
+      }
+      if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopActiveWindow) {
+        return send(res, 200, desktopActiveWindowReplySchema.parse(await desktop().activeWindow()));
       }
       if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopClipboard) {
         return send(res, 200, desktopClipboardReplySchema.parse(await desktop().readClipboard()));
@@ -349,6 +359,32 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
             res,
             200,
             browserBackReplySchema.parse(await browser().back(request.sessionId)),
+          );
+        }
+        case SANDBOX_ROUTES.browserAct: {
+          const request = parse(browserActRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserActReplySchema.parse(await browser().act(request.sessionId, request)),
+          );
+        }
+        case SANDBOX_ROUTES.browserInspect: {
+          const request = parse(browserInspectRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserInspectReplySchema.parse(
+              await browser().inspectTarget(request.sessionId, request),
+            ),
+          );
+        }
+        case SANDBOX_ROUTES.browserInput: {
+          const request = parse(browserInputRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserInputReplySchema.parse(await browser().inspectInput(request.sessionId, request)),
           );
         }
         case SANDBOX_ROUTES.browserClose: {
