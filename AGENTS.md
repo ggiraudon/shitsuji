@@ -98,6 +98,7 @@ Keep this list true as commands change.
 | `docker compose up` | Start the stack (`core`, `postgres`, `sandbox`, `egress-proxy`, `sandboxd-gateway`) |
 | `docker compose -f compose.yaml -f compose.dev.yaml up -d postgres` | Only Postgres, published on 127.0.0.1:5432, for running core on the host |
 | `pnpm --filter @shitsuji/core dev` | Run core from source with reload (reads `.env` and `shitsuji.config.yaml`) |
+| `pnpm --filter @shitsuji/web dev` | Run the web UI's Vite dev server, proxying `/api`, `/api/events` and `/desktop` to a local core |
 | `node packages/core/dist/cli.js tui` | The terminal UI, after `pnpm build` |
 
 Commands that pipe output (`pnpm check | grep …`) hide failures: use `set -o pipefail` before

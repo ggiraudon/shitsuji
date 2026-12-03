@@ -56,6 +56,19 @@ export interface ReserveInput {
   turnId?: TurnId;
 }
 
+/** Which limit reached: the monthly total, or the part set aside for background work. */
+export type BudgetLimitNoticeKind = 'monthly_limit' | 'background_allowance';
+
+/** One owner's notice for one limit in one period: the claim is the notice. */
+export interface ClaimLimitNoticeInput {
+  /** The owner to tell. */
+  ownerId: OwnerId;
+  /** The start of the budget period, from `monthStart`. */
+  periodStart: Date;
+  /** Which limit was reached. */
+  kind: BudgetLimitNoticeKind;
+}
+
 /** Either a hold, or the limit that refused it; the caller turns the reason into a `BudgetExceeded`. */
 export type ReserveOutcome =
   | {
@@ -130,4 +143,9 @@ export interface BudgetStore {
   ): Promise<Money>;
   /** Startup recovery: every open hold belongs to a request that died with the process. */
   releaseAllHeld(at: Date): Promise<number>;
+  /**
+   * Claims the owner's one notice for this limit in this period. Atomic: true only for the first
+   * claim, so two cores (or repeated refusals) tell the owner once (F22, #28).
+   */
+  claimLimitNotice(input: ClaimLimitNoticeInput): Promise<boolean>;
 }

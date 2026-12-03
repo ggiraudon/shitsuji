@@ -155,6 +155,45 @@ describe('BudgetService (F22, S27)', () => {
   });
 });
 
+describe('BudgetService limit notices (#28)', () => {
+  const OTHER_OWNER = asId<OwnerId>('other-owner');
+
+  async function noticeSetup() {
+    const repos = new InMemoryRepositories();
+    for (const id of [OWNER, OTHER_OWNER]) {
+      await repos.owners.upsert({ id, displayName: id, timezone: 'UTC', locale: 'en' });
+    }
+    const clock = new ManualClock('2026-03-15T12:00:00.000Z');
+    const budgetFor = (ownerId: OwnerId) =>
+      new BudgetService({
+        store: repos.budget,
+        ownerId,
+        clock,
+        log: new MemoryLogger(),
+        limits: { monthly: Money.of(1), background: Money.of(0.5) },
+        checkIn: Money.of(10),
+      });
+    return { budget: budgetFor(OWNER), other: budgetFor(OTHER_OWNER), clock };
+  }
+
+  it('claims the monthly notice once, per kind and month, and per owner', async () => {
+    const { budget, other, clock } = await noticeSetup();
+
+    expect(await budget.claimLimitNotice('monthly_limit')).toBe(true);
+    expect(await budget.claimLimitNotice('monthly_limit')).toBe(false);
+    expect(await budget.claimLimitNotice('background_allowance')).toBe(true);
+    expect(await budget.claimLimitNotice('background_allowance')).toBe(false);
+    expect(await other.claimLimitNotice('monthly_limit')).toBe(true);
+
+    // Any day of the same month is the same period.
+    clock.set('2026-03-31T23:59:00.000Z');
+    expect(await budget.claimLimitNotice('monthly_limit')).toBe(false);
+
+    clock.set('2026-04-01T00:00:00.000Z');
+    expect(await budget.claimLimitNotice('monthly_limit')).toBe(true);
+  });
+});
+
 describe('estimateRequestCost (S27)', () => {
   const catalog = new ModelCatalog([
     {

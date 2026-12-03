@@ -47,6 +47,7 @@ const ENV_OVERRIDES: { vars: string[]; path: string[]; parse?: (v: string) => un
   { vars: ['SHITSUJI_API_PUBLISHED'], path: ['api', 'publishedHost'] },
   { vars: ['SHITSUJI_API_PUBLISHED_PORT'], path: ['api', 'publishedPort'], parse: Number },
   { vars: ['SHITSUJI_PUBLIC_URL'], path: ['api', 'publicUrl'] },
+  { vars: ['SHITSUJI_WEB_ROOT'], path: ['api', 'webRoot'] },
   { vars: ['SHITSUJI_API_TLS_CERT'], path: ['api', 'tls', 'cert'] },
   { vars: ['SHITSUJI_API_TLS_KEY'], path: ['api', 'tls', 'key'] },
   { vars: ['SHITSUJI_SEARXNG_URL'], path: ['tools', 'web', 'searxngUrl'] },
@@ -132,6 +133,7 @@ export function expandConfigPaths(config: ShitsujiConfig, homeDir: string = os.h
     config.api.tls.cert = expandHome(config.api.tls.cert, homeDir);
     config.api.tls.key = expandHome(config.api.tls.key, homeDir);
   }
+  if (config.api.webRoot) config.api.webRoot = expandHome(config.api.webRoot, homeDir);
 }
 
 function findConfigFile(explicit: string | undefined, cwd: string): string | undefined {
