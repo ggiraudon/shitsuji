@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import {
   DESKTOP_APPS,
   DESKTOP_MAX_LONG_SIDE,
+  type DesktopActiveWindowReply,
   type DesktopApp,
   type DesktopClipboardReply,
   type DesktopKey,
@@ -435,6 +436,21 @@ export class DesktopService {
       });
     }
     return { windows };
+  }
+
+  /**
+   * The focused window, by xdotool's active window id matched against wmctrl's list (#136). An
+   * unavailable window manager or an unmapped id answers without a window; the caller treats that as
+   * "cannot tell", never as permission.
+   */
+  async activeWindow(): Promise<DesktopActiveWindowReply> {
+    const active = await this.run(['xdotool', 'getactivewindow'], 3_000).catch(() => undefined);
+    const id = Number(active?.stdout.trim());
+    if (!Number.isFinite(id) || id <= 0) return {};
+    const hex = `0x${id.toString(16).padStart(8, '0')}`;
+    const windows = (await this.windows()).windows;
+    const window = windows.find((candidate) => candidate.id.toLowerCase() === hex);
+    return window ? { window } : {};
   }
 
   /** Moves, resizes or focuses one window; the reply is the list after the change (#151). */

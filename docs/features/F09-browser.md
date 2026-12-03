@@ -84,6 +84,7 @@ export interface BrowserSession {
   act(steps: BrowserStep[], opts?: { settleMs?: number }): Promise<PageChange>;   // 1..10, one committing
   wait(condition: WaitCondition): Promise<PageChange>;                            // load/url/selector state
   inspectTarget(ref: ElementRef): Promise<TargetInfo>;                            // label, role, form method + action URL
+  inspectInput(at: { x?: number; y?: number }): Promise<InputTarget>;             // element at a display point, or the focused one
   screenshot(opts?: { overlay?: boolean }): Promise<Image>;
   downloads(): Promise<FileRef[]>;                                                 // saved to /workspace/downloads
   close(): Promise<void>;
@@ -245,6 +246,15 @@ vision run next to the text-only one.
    around "Place order" therefore cannot downgrade it.
 3. `external` goes to the trust judge ([F11](F11-trust-and-approvals.md)) with a short description of the
    target ("button 'Place order', submits POST to shop.example/order"), never the page text.
+
+**Pixel input.** A committing `computer.act` action ([F10](F10-desktop.md)) in a Chromium window is
+classified by the same rules (#136). When the window under the point (or the focused window, for
+Enter/Space) is Chromium, `inspectInput` translates the display point to the page viewport with
+Chromium's own window origin and chrome height, reads the element the pixel would hit from its DOM
+properties, and feeds the same `TargetInfo` to `BrowserEffectClassifier`. A point outside the page
+viewport, a browser that cannot answer, or an element with no usable target is `external`: an unknown
+target is never allowed silently. A click in a non-browser window and the reads (`screenshot`, `ocr`,
+`move`) are unchanged.
 
 **Batches.** `browser.act` may fill, select, check and upload several fields in one call (`write_local`,
 no judge); a batch may contain **at most one committing step, and it must be last**. That step is

@@ -190,7 +190,11 @@ export class SandboxService {
 
       ...(sandbox.browser && this.takeControl ? browserTakeoverTools(this.takeControl) : []),
       ...(sandbox.files && sandbox.desktop && this.deps.vision
-        ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl)
+        ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl, {
+            ...(sandbox.browser && { browser: sandbox.browser }),
+            ...(this.deps.trust && { trust: this.deps.trust }),
+            ...(this.deps.approvals && { approvals: this.deps.approvals }),
+          })
         : []),
       ...this.extraToolsOf(driver),
     ];

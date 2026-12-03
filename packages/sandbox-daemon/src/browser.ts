@@ -14,6 +14,8 @@ import type {
   BrowserActRequest,
   BrowserBackReply,
   BrowserFindReply,
+  BrowserInputReply,
+  BrowserInputRequest,
   BrowserInspectReply,
   BrowserInspectRequest,
   BrowserReadReply,
@@ -508,6 +510,54 @@ export class BrowserService {
         cookieBanner: value.cookieBanner === true,
         payment: value.payment === true,
       };
+    });
+  }
+
+  /**
+   * What pixel input in the page would act on (#136): the element at a display point, or the focused
+   * element when no point is given. The point is translated to the page viewport with Chromium's own
+   * window and chrome offsets; a point outside that viewport answers `inPage: false`. The element is
+   * read from the DOM's own properties, like `inspectTarget`, and never by parsing page text.
+   */
+  async inspectInput(sessionId: string, request: BrowserInputRequest): Promise<BrowserInputReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const page = slot.page!;
+      const evaluated = (await slot.cdp!.send('Runtime.evaluate', {
+        expression: 'document',
+        returnByValue: false,
+      })) as { result?: { objectId?: string } };
+      const objectId = evaluated.result?.objectId;
+      if (!objectId) return { inPage: true };
+      try {
+        const reply = (await slot.cdp!.send('Runtime.callFunctionOn', {
+          objectId,
+          functionDeclaration: INPUT_FACTS_SCRIPT,
+          arguments: [
+            { value: request.x ?? -1 },
+            { value: request.y ?? -1 },
+            { value: request.x === undefined },
+          ],
+          returnByValue: true,
+        })) as { result: { value?: InputFacts } };
+        const value = reply.result.value;
+        if (!value?.inPage) return { inPage: false };
+        return {
+          inPage: true,
+          target: {
+            url: value.url ?? page.url(),
+            title: value.title ?? (await page.title()),
+            role: value.role || 'unknown',
+            ...(value.name && { name: value.name }),
+            ...(value.href && { href: value.href }),
+            ...(value.form && { form: value.form }),
+            cookieBanner: value.cookieBanner === true,
+            payment: value.payment === true,
+          },
+        };
+      } finally {
+        await slot.cdp!.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
+      }
     });
   }
 
@@ -1083,6 +1133,15 @@ interface TargetFacts {
   payment?: boolean;
 }
 
+/** What the pixel-target script returns: the element's own role, label and action facts. */
+interface InputFacts extends TargetFacts {
+  inPage?: boolean;
+  url?: string;
+  title?: string;
+  role?: string;
+  name?: string;
+}
+
 /**
  * Reads an element's own facts for the classifier (S59): a link's absolute target, the form a click
  * or Enter would submit, whether it sits in a cookie banner, and whether it is a payment control.
@@ -1119,6 +1178,86 @@ const TARGET_FACTS_SCRIPT = `function () {
     });
   }
   return { href, form: formInfo, cookieBanner: banner, payment };
+}`;
+
+/**
+ * Reads the element at a display point, or the focused element, for `computer.act` (#136). The
+ * window's screen origin and chrome height turn display pixels into viewport client coordinates;
+ * `elementFromPoint` then names the element the pixel would hit. It walks up to the control that
+ * carries the action (a span inside a button is the button), and reads the element's own role,
+ * label, link and form facts. It never reads the page's text.
+ */
+const INPUT_FACTS_SCRIPT = `function (displayX, displayY, focused) {
+  const chromeTop = Math.max(0, (window.outerHeight || 0) - (window.innerHeight || 0));
+  const clientX = displayX - (window.screenX || 0);
+  const clientY = displayY - (window.screenY || 0) - chromeTop;
+  const inside =
+    focused ||
+    (clientX >= 0 && clientY >= 0 && clientX < window.innerWidth && clientY < window.innerHeight);
+  if (!inside) return { inPage: false };
+  let el = focused ? document.activeElement : document.elementFromPoint(clientX, clientY);
+  if (!el) return { inPage: true, url: location.href, title: document.title };
+  const control = el.closest && el.closest(
+    'a, button, summary, label, input, select, textarea, [role="button"], [role="link"], ' +
+    '[role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [onclick]'
+  );
+  if (control) el = control;
+  const tag = String(el.tagName || '').toLowerCase();
+  const type = String(el.type || '').toLowerCase();
+  const role =
+    el.getAttribute('role') ||
+    (tag === 'a' ? 'link'
+      : tag === 'button' || tag === 'summary' ? 'button'
+      : tag === 'select' ? 'combobox'
+      : tag === 'textarea' ? 'textbox'
+      : tag === 'input'
+        ? (type === 'checkbox' ? 'checkbox'
+          : type === 'radio' ? 'radio'
+          : ['submit', 'button', 'image', 'reset'].includes(type) ? 'button'
+          : 'textbox')
+      : tag);
+  const label = String(
+    el.getAttribute('aria-label') ||
+    el.getAttribute('alt') ||
+    el.getAttribute('title') ||
+    (tag === 'input' ? el.value : '') ||
+    el.innerText ||
+    el.textContent ||
+    ''
+  ).replace(/\\s+/g, ' ').trim().slice(0, 200);
+  const form = el.form || null;
+  const submits =
+    (tag === 'button' && (type === '' || type === 'submit')) ||
+    (tag === 'input' && (type === 'submit' || type === 'image')) ||
+    (tag !== 'a' && tag !== 'button' && form !== null);
+  const formInfo = form && submits
+    ? { method: String(form.method || 'get').toLowerCase(), action: String(form.action || location.href) }
+    : undefined;
+  const href = tag === 'a' && el.href ? String(el.href) : undefined;
+  const banner = Boolean(el.closest(
+    '[id*="cookie" i], [class*="cookie" i], [aria-label*="cookie" i], ' +
+    '[id*="consent" i], [class*="consent" i], [aria-label*="consent" i]'
+  ));
+  const paymentWord = /(^|[\\s_-])(card|cvc|cvv|credit|debit|iban|payment|checkout|billing|paypal)([\\s_-]|$)/i;
+  let payment = Boolean(el.closest('[data-payment], [autocomplete^="cc-" i]'));
+  if (!payment && form) {
+    payment = Array.from(form.querySelectorAll('input, select, textarea')).some((field) => {
+      const autocomplete = String(field.getAttribute('autocomplete') || '');
+      return /^cc-/i.test(autocomplete) || paymentWord.test(field.name || '') ||
+        paymentWord.test(field.id || '');
+    });
+  }
+  return {
+    inPage: true,
+    url: location.href,
+    title: document.title,
+    role,
+    name: label || undefined,
+    href,
+    form: formInfo,
+    cookieBanner: banner,
+    payment,
+  };
 }`;
 
 /** Scrolls an element to the middle of the viewport before its box is measured. */

@@ -39,8 +39,9 @@ As before, each step is a GitHub issue (under F07), every commit passes `pnpm ch
 - **S59** (committing steps, #118) is finished first: its Docker test must be green.
 - **S61 and S62** fold into S69: the browser is exercised by real tasks through the web UI instead of a
   separate scripted check. S61's eval scenarios and performance targets move to a later pass.
-- **#136** (trust check for `computer.act` outside actions in the browser) stays a separate security
-  issue, done when someone is free, not blocking this pass.
+- **#136** (trust check for `computer.act` outside actions in the browser) is implemented on the
+  `fix-136` branch: committing pixel input in Chromium goes through the F09 classifier and trust path.
+  Its Docker check is pending the owner's approval; it does not block this pass.
 
 ## Decisions
 

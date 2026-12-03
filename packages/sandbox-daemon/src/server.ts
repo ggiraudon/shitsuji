@@ -24,6 +24,8 @@ import {
   browserSnapshotRequestSchema,
   browserActReplySchema,
   browserActRequestSchema,
+  browserInputReplySchema,
+  browserInputRequestSchema,
   browserInspectReplySchema,
   browserInspectRequestSchema,
   desktopA11yActReplySchema,
@@ -32,6 +34,7 @@ import {
   desktopA11yStatusReplySchema,
   desktopA11yTreeQuerySchema,
   desktopA11yTreeReplySchema,
+  desktopActiveWindowReplySchema,
   desktopClipboardReplySchema,
   desktopClipboardRequestSchema,
   desktopKeyboardRequestSchema,
@@ -175,6 +178,9 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
       }
       if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopWindows) {
         return send(res, 200, desktopWindowsReplySchema.parse(await desktop().windows()));
+      }
+      if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopActiveWindow) {
+        return send(res, 200, desktopActiveWindowReplySchema.parse(await desktop().activeWindow()));
       }
       if (req.method === 'GET' && url.pathname === SANDBOX_ROUTES.desktopClipboard) {
         return send(res, 200, desktopClipboardReplySchema.parse(await desktop().readClipboard()));
@@ -371,6 +377,14 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
             browserInspectReplySchema.parse(
               await browser().inspectTarget(request.sessionId, request),
             ),
+          );
+        }
+        case SANDBOX_ROUTES.browserInput: {
+          const request = parse(browserInputRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserInputReplySchema.parse(await browser().inspectInput(request.sessionId, request)),
           );
         }
         case SANDBOX_ROUTES.browserClose: {

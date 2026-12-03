@@ -174,8 +174,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       The driver advertises `desktop: { accessibility: false, screenshots: true, takeControl: false }`;
       the conformance suite runs desktop tests only when claimed. The integration test launches Thunar,
       clicks, types a path and sees it in OCR. The desktop image adds `tesseract-ocr-eng`.
-      **Known risk:** Chromium input is `write_local` until the browser rules land in F09
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)); the owner accepted this for S53.)*
+      **Follow-up #136:** a committing pixel input in Chromium (click, double/right click, Enter/Space)
+      is now classified by the F09 rules and may ask; an unknown in-page target is `external`. Reads
+      stay `read` and a click in another app stays local.)*
 - [x] **S54** The accessibility tree: `desktop.inspect` and `desktop.act`
       *(`sandbox-protocol` and `sandboxd` expose tree, find, act and status routes. A Python AT-SPI
       helper (`python3-gi`, `gir1.2-atspi-2.0`, `python3-pyatspi`) runs as uid 1000 — the desktop
@@ -192,9 +193,8 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       the driver reports a helper that answered (no vision needed). The startup check logs which
       allowed apps publish a tree, a missing one is also in `/status`, and `/capabilities` claims
       accessibility only while the helper is up. Conformance and integration tests cover Thunar, the
-      terminal and Chromium, a real set_text/click and a stale ref after the window closes. The
-      Chromium input gap remains as recorded for S53
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
+      terminal and Chromium, a real set_text/click and a stale ref after the window closes. A Chromium
+      click by AT-SPI ref stays `write_local`; the `computer.act` pixel path is covered by #136.)*
 - [x] **S55** Take control and Give back
       *(`SandboxService` holds the `agent` | `owner` mode. In owner mode `computer.act` keeps only
       `screenshot` and `ocr`, `desktop.act` is refused, and screenshots/tree reads still work.
@@ -211,9 +211,8 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       screenshot, otherwise with a hint to use `desktop.inspect`. Every resume is a compare-and-set
       from `waiting`, so a double Give back cannot resume twice. Unit tests cover mode changes,
       refusals, expiry, restart and the double-resume guard; the API integration test takes control,
-      sends full-control pointer input, and sees the full stream close on Give back. The Chromium
-      input gap remains as recorded for S53
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
+      sends full-control pointer input, and sees the full stream close on Give back. Chromium pixel
+      input is judged separately by the #136 follow-up recorded under S53.)*
 - [x] **S56** The desktop end to end
       *(The real Calc flow works through the tree: launch LibreOffice, find and click Calc, find A1/B1,
       focus and type with `desktop.act` (`type` plus `key`), save with `ctrl+s`, set the filename in
