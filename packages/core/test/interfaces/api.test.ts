@@ -612,37 +612,34 @@ it('lists open approvals and answers one, twice at most (S36)', async () => {
   ).toBe(400);
 });
 
-  it('refuses a file for a session that does not exist before writing it', async () => {
-    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-session-'));
-    try {
-      const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [
-        path.join(base, 'handoff'),
-      ]);
-      const handoff = new HandoffStore(path.join(base, 'handoff'));
-      const { app } = await setup({
-        files: {
-          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
-          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
-          writeBytes: async (p, content) =>
-            workspace.writeBytes(await workspace.resolve(p), content),
-        },
-        handoff,
-        attachmentPath: async (hostPath) => hostPath,
-      });
-      const form = new FormData();
-      form.set('content', 'Read this.');
-      form.set('sessionId', 'no-such-session');
-      form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }));
+it('refuses a file for a session that does not exist before writing it', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-session-'));
+  try {
+    const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [path.join(base, 'handoff')]);
+    const handoff = new HandoffStore(path.join(base, 'handoff'));
+    const { app } = await setup({
+      files: {
+        stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+        readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+        writeBytes: async (p, content) => workspace.writeBytes(await workspace.resolve(p), content),
+      },
+      handoff,
+      attachmentPath: async (hostPath) => hostPath,
+    });
+    const form = new FormData();
+    form.set('content', 'Read this.');
+    form.set('sessionId', 'no-such-session');
+    form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }));
 
-      const res = await app.request('/api/messages', {
-        method: 'POST',
-        headers: { authorization: 'Bearer secret' },
-        body: form,
-      });
+    const res = await app.request('/api/messages', {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret' },
+      body: form,
+    });
 
-      expect(res.status).toBe(404);
-      expect(await fs.readdir(path.join(base, 'handoff')).catch(() => [])).toEqual([]);
-    } finally {
-      removeTempDir(base);
-    }
-  });
+    expect(res.status).toBe(404);
+    expect(await fs.readdir(path.join(base, 'handoff')).catch(() => [])).toEqual([]);
+  } finally {
+    removeTempDir(base);
+  }
+});
