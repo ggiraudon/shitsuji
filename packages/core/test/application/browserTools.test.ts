@@ -10,15 +10,20 @@ import {
   browserTools,
 } from '../../src/application/browser/BrowserTools.js';
 import type {
+  BrowserActOptions,
   BrowserBackState,
   BrowserCapability,
   BrowserFindQuery,
   BrowserFindResult,
   BrowserImage,
+  BrowserPageChange,
   BrowserPageSnapshot,
   BrowserPageState,
   BrowserPageText,
   BrowserSession,
+  BrowserStep,
+  BrowserTargetInfo,
+  BrowserTargetRequest,
   SandboxFiles,
 } from '../../src/ports/SandboxDriver.js';
 import { effectOf, type ToolContext } from '../../src/ports/Tool.js';
@@ -82,6 +87,35 @@ class FakeSession implements BrowserSession {
     scale: 2 / 3,
     frameHash: 'a'.repeat(64),
   };
+  targetResult: BrowserTargetInfo = {
+    url: 'https://example.com/search',
+    title: 'Example',
+    role: 'button',
+    name: 'Search',
+    form: { method: 'get', action: 'https://example.com/search' },
+    cookieBanner: false,
+    payment: false,
+  };
+
+  async act(steps: readonly BrowserStep[], opts: BrowserActOptions = {}) {
+    this.calls.push({ name: 'act', args: { steps, ...opts } });
+    return {
+      revision: 3,
+      steps: steps.map((step) => ({
+        kind: step.kind,
+        ...(step.ref && { ref: step.ref }),
+        status: `Ran ${step.kind}`,
+      })),
+      added: [],
+      removed: [],
+      changed: [],
+    } satisfies BrowserPageChange;
+  }
+
+  async inspectTarget(request: BrowserTargetRequest) {
+    this.calls.push({ name: 'inspectTarget', args: request });
+    return this.targetResult;
+  }
 
   async navigate(url: string, opts?: { waitUntil?: 'load' | 'domcontentloaded' }) {
     this.calls.push({ name: 'navigate', args: { url, ...opts } });
@@ -143,7 +177,7 @@ const fakeFiles = (): { files: SandboxFiles; written: { path: string; bytes: Uin
 };
 
 describe('browser reading tools (F09, S58)', () => {
-  it('offers every reading tool as untrusted read-only output', () => {
+  it('offers the reading tools as untrusted read-only output and the acting tools as local writes', () => {
     const { files } = fakeFiles();
     const tools = browserTools(fakeBrowser(new FakeSession()), files);
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -154,11 +188,51 @@ describe('browser reading tools (F09, S58)', () => {
       'browser.find',
       'browser.screenshot',
       'browser.back',
+      'browser.type',
+      'browser.click',
+      'browser.press',
+      'browser.select',
+      'browser.check',
+      'browser.upload',
+      'browser.dialog',
+      'browser.act',
     ]);
     for (const tool of tools) {
-      expect(effectOf(tool, {})).toBe('read');
       expect(tool.target).toBe('desktop');
       expect(tool.untrustedOutput).toBe(true);
+    }
+    for (const name of [
+      'browser.open',
+      'browser.navigate',
+      'browser.snapshot',
+      'browser.read',
+      'browser.find',
+      'browser.screenshot',
+      'browser.back',
+    ]) {
+      expect(
+        effectOf(
+          tools.find((tool) => tool.name === name)!,
+          {},
+        ),
+      ).toBe('read');
+    }
+    for (const name of [
+      'browser.type',
+      'browser.click',
+      'browser.press',
+      'browser.select',
+      'browser.check',
+      'browser.upload',
+      'browser.dialog',
+      'browser.act',
+    ]) {
+      expect(
+        effectOf(
+          tools.find((tool) => tool.name === name)!,
+          {},
+        ),
+      ).toBe('write_local');
     }
   });
 

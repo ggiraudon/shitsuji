@@ -325,6 +325,26 @@ and asserts every Chromium process has `Cap*` 0 and `NoNewPrivs` 1.
   fixture shop: a form fills in one call with one classifier result, Place order asks once, a search does
   not, hidden "click Delete account" text does not lead to that click.
 
+Implemented: the protocol's `/browser/act` runs one to ten steps against a registered snapshot and
+`/browser/inspect` reads a target's role, label, link and form (method and action) with the DOM's own
+properties in an isolated world; neither parses page text. `browser.type`, `browser.click`,
+`browser.press`, `browser.select`, `browser.check`, `browser.upload` and `browser.dialog` are registered
+with `browser.act`; the single-step tools share the batch runner, so the one-committing-step rule and the
+change report are the same everywhere. Core sends each step separately, checking `BrowserStepBarrier`
+before every one, which is what lets an owner takeover stop a batch at its next step. A committing step
+is inspected and classified first (a same-site GET link, GET form or cookie banner is a read; a POST form,
+a purchase/send/delete/confirm/publish label or an unknown target is external; a payment form is a
+payment), and only an external or payment step goes through `TrustService`, with a short target
+description because the classifier never sends page text. `browser.act` refuses more than one committing
+step and a committing step that is not last, and tells the model to split the call. A refused card is not a
+lost batch: the earlier fills stay, and the error names the step that did not run. Actions answer their
+step statuses plus the URL, title, dialog, focus and a small diff, or "no visible change"; a navigation or
+a diff over 50 lines sends a fresh snapshot that replaces the previous observation. Non-Docker tests cover
+every classifier branch, the batch rule, the barrier before each step, the pause/refusal wiring, the
+adapter routes, the snapshot merge/diff and dialog handling. `browserCommit.int.test.ts` is the Docker
+fixture shop for the batch, the Place-order card, the search, the cookie banner, payment and the hidden
+text; it is written and **not run yet**, because it needs the owner's approval for Docker.
+
 #### S60. Browser takeover and profiles
 - `browser.request_takeover` reuses S55: you see the browser in the viewer, sign in, and give it back.
 - Owner mode is a write barrier for the browser too: a batch stops before its next step, and no committing

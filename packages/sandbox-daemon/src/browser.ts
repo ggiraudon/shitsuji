@@ -1,22 +1,36 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
-import { DESKTOP_MAX_LONG_SIDE } from '@shitsuji/sandbox-protocol';
+import {
+  chromium,
+  type BrowserContext,
+  type CDPSession,
+  type Dialog,
+  type Page,
+} from 'playwright-core';
+import { DESKTOP_MAX_LONG_SIDE, browserStepCommits } from '@shitsuji/sandbox-protocol';
 import type {
+  BrowserActReply,
+  BrowserActRequest,
   BrowserBackReply,
   BrowserFindReply,
+  BrowserInspectReply,
+  BrowserInspectRequest,
   BrowserReadReply,
   BrowserSnapshotReply,
+  BrowserStep,
+  BrowserStepResult,
 } from '@shitsuji/sandbox-protocol';
 import { SandboxHttpError } from './errors.js';
 import {
   assignSnapshotRefs,
   findInSnapshot,
+  mergeCapturedSnapshot,
   nodesFromAxTree,
   pageSnapshot,
   pageText,
   type AxNodeLike,
+  type BrowserSnapshotNode,
   type CapturedSnapshot,
   type SnapshotBox,
   type SnapshotQuery,
@@ -64,6 +78,10 @@ interface SessionSlot {
   snapshot?: CapturedSnapshot;
   /** How many snapshots this session has taken, for `s1`, `s2`… ids. */
   snapshotCount: number;
+  /** How many main-frame navigations Chromium reported, so an action can see that it moved. */
+  navigations: number;
+  /** A dialog a step opened and nobody has answered yet (S59); it blocks the page until handled. */
+  dialog?: { type: string; text: string; handle: Dialog };
   /** Serializes every call on this session. */
   readonly queue: SerialQueue;
 }
@@ -199,6 +217,7 @@ export class BrowserService {
       dead: true,
       generation: 0,
       snapshotCount: 0,
+      navigations: 0,
       queue: new SerialQueue(),
     };
     this.sessions.set(sessionId, slot);
@@ -219,7 +238,17 @@ export class BrowserService {
   ): Promise<BrowserPageStateReply> {
     const slot = this.sessionOf(sessionId);
     return this.run(slot, async () => {
-      await slot.page!.goto(url, { waitUntil, timeout: this.options.timeoutMs });
+      try {
+        await slot.page!.goto(url, { waitUntil, timeout: this.options.timeoutMs });
+      } catch (error) {
+        // A Playwright navigation error is safe to show: the URL is the model's own and the message
+        // names the network failure, not a host path.
+        throw new SandboxHttpError(
+          502,
+          'internal',
+          `The page could not be loaded: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
       slot.revision += 1;
       slot.url = slot.page!.url();
       slot.title = await slot.page!.title();
@@ -316,8 +345,373 @@ export class BrowserService {
   }
 
   /**
-   * Resolves a snapshot ref to the DOM node it meant (S59 will act on it). A ref from another
-   * snapshot, or one whose page revision moved, is refused as stale rather than guessed.
+   * Runs one to ten browser steps against refs from the registered snapshot (S59). The tool has
+   * already refused a batch with more than one committing step, and has classified and judged that
+   * step; the daemon just acts. Filling, selecting, checking and uploading change the form locally;
+   * a click, an accepted dialog or Enter may commit. The answer is the change, never the whole page
+   * again: new/removed/renamed elements, the focused element, and a full snapshot only after a
+   * navigation or a diff too large to help.
+   */
+  async act(sessionId: string, request: BrowserActRequest): Promise<BrowserActReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const needsSnapshot = request.steps.some((step) => step.ref !== undefined);
+      const captured = needsSnapshot
+        ? this.registeredSnapshot(slot, request.snapshot)
+        : slot.snapshot?.revision === slot.revision
+          ? slot.snapshot
+          : undefined;
+      const page = slot.page!;
+      const before = {
+        url: page.url(),
+        title: await page.title(),
+        navigations: slot.navigations,
+        revision: slot.revision,
+      };
+      const steps: BrowserStepResult[] = [];
+      for (const step of request.steps) {
+        if (slot.dialog && step.kind !== 'dialog') {
+          // The page is blocked until the dialog is answered; the steps after it did not run.
+          break;
+        }
+        const node =
+          step.ref !== undefined ? this.nodeOf(captured, step.ref, request.snapshot) : undefined;
+        const status = await this.runStep(slot, step, node);
+        steps.push({
+          kind: step.kind,
+          ...(step.ref !== undefined && { ref: step.ref }),
+          status,
+        });
+        // Let a click's navigation or a dialog event land before the next step looks at the page.
+        await page.waitForTimeout(0).catch(() => undefined);
+        if (slot.dialog && step.kind !== 'dialog') break;
+      }
+
+      if (
+        !slot.dialog &&
+        request.steps.some(
+          (step) => browserStepCommits(step) || step.kind === 'click' || step.kind === 'press',
+        )
+      ) {
+        // Resolves at once when the document has settled; otherwise waits for the navigation a
+        // click or Enter started, up to the settle budget. It never sleeps on a settled page.
+        await page
+          .waitForLoadState('domcontentloaded', { timeout: request.settleMs ?? 300 })
+          .catch(() => undefined);
+      } else if (!slot.dialog && request.settleMs !== undefined) {
+        await page.waitForTimeout(Math.min(request.settleMs, 100)).catch(() => undefined);
+      }
+
+      const grew = slot.navigations > before.navigations;
+      const navigated = grew || page.url() !== before.url;
+
+      const dialog = slot.dialog ? { type: slot.dialog.type, text: slot.dialog.text } : undefined;
+      const revisionAfter = navigated ? before.revision + 1 : before.revision;
+      if (navigated) {
+        slot.revision = revisionAfter;
+        // A new document: the old tree can never be used, so send the one body that replaces it.
+        slot.snapshot = undefined;
+        slot.url = page.url();
+        slot.title = await page.title();
+        const registered = await this.capture(slot);
+        const focused = slot.dialog ? undefined : await this.focused(slot).catch(() => undefined);
+        return {
+          steps,
+          added: [],
+          removed: [],
+          changed: [],
+          revision: revisionAfter,
+          ...(slot.url !== before.url && { url: slot.url }),
+          ...(slot.title !== before.title && { title: slot.title }),
+          ...(dialog && { dialog }),
+          ...(focused && { focused }),
+          snapshot: pageSnapshot(registered, { offset: 0 }),
+        };
+      }
+
+      slot.url = page.url();
+      slot.title = await page.title();
+      const report: BrowserActReply = {
+        steps,
+        added: [],
+        removed: [],
+        changed: [],
+        revision: revisionAfter,
+        ...(slot.url !== before.url && { url: slot.url }),
+        ...(slot.title !== before.title && { title: slot.title }),
+        ...(dialog && { dialog }),
+      };
+      if (slot.dialog || !captured) {
+        const focused = slot.dialog ? undefined : await this.focused(slot).catch(() => undefined);
+        return { ...report, ...(focused && { focused }) };
+      }
+
+      const fresh = await this.readNodes(slot);
+      const diff = mergeCapturedSnapshot(captured, fresh.nodes);
+      if (diff.tooLarge) {
+        // Too much changed to describe in a few lines: take a fresh snapshot, as after a navigation.
+        const registered = await this.capture(slot);
+        const focused = slot.dialog ? undefined : await this.focused(slot).catch(() => undefined);
+        return {
+          ...report,
+          ...(focused && { focused }),
+          snapshot: pageSnapshot(registered, { offset: 0 }),
+        };
+      }
+      slot.snapshot = diff.captured;
+      slot.url = fresh.url;
+      slot.title = fresh.title;
+      const focused = await this.focused(slot).catch(() => undefined);
+      return {
+        ...report,
+        added: diff.added,
+        removed: diff.removed,
+        changed: diff.changed,
+        ...(fresh.url !== before.url && { url: fresh.url }),
+        ...(fresh.title !== before.title && { title: fresh.title }),
+        ...(focused && { focused }),
+      };
+    });
+  }
+
+  /**
+   * The element's own facts for the trust check (S59): role and label from the snapshot, then the
+   * link target, the form it would submit, a cookie banner and a payment form, read from the DOM in
+   * an isolated world. No page text is parsed and none is returned.
+   */
+  async inspectTarget(
+    sessionId: string,
+    request: BrowserInspectRequest,
+  ): Promise<BrowserInspectReply> {
+    const slot = this.sessionOf(sessionId);
+    return this.run(slot, async () => {
+      const captured = this.registeredSnapshot(slot, request.snapshot);
+      const node = this.nodeOf(captured, request.ref, request.snapshot);
+      const page = slot.page!;
+      const resolved = (await slot.cdp!.send('DOM.resolveNode', {
+        backendNodeId: node.backendNodeId,
+      })) as { object: { objectId: string } };
+      const facts = (await slot.cdp!.send('Runtime.callFunctionOn', {
+        objectId: resolved.object.objectId,
+        functionDeclaration: TARGET_FACTS_SCRIPT,
+        returnByValue: true,
+      })) as { result: { value?: TargetFacts } };
+      await slot.cdp!.send('Runtime.releaseObject', { objectId: resolved.object.objectId });
+      const value = facts.result.value ?? {};
+      return {
+        url: page.url(),
+        title: await page.title(),
+        role: node.role,
+        ...(node.name && { name: node.name }),
+        ...(value.href && { href: value.href }),
+        ...(value.form && { form: value.form }),
+        cookieBanner: value.cookieBanner === true,
+        payment: value.payment === true,
+      };
+    });
+  }
+
+  /** Runs one step; a missing or stale ref is a 409 that names the fix. */
+  private async runStep(
+    slot: SessionSlot,
+    step: BrowserStep,
+    node: BrowserSnapshotNode | undefined,
+  ): Promise<string> {
+    const page = slot.page!;
+    switch (step.kind) {
+      case 'type': {
+        if (!node) throw this.missingRef(step.ref);
+        await this.focusNode(slot, node);
+        if (step.text === '') {
+          await page.keyboard.press('Backspace');
+          return `Cleared ${describeNode(node)}`;
+        }
+        await page.keyboard.type(step.text!);
+        return `Typed ${step.text!.length} characters into ${describeNode(node)}`;
+      }
+      case 'select': {
+        if (!node) throw this.missingRef(step.ref);
+        const chosen = (await this.callOn(slot, node, SELECT_SCRIPT, [
+          { name: 'option', value: step.option! },
+        ])) as { value?: string } | undefined;
+        if (!chosen?.value) {
+          throw new SandboxHttpError(
+            400,
+            'invalid_request',
+            `No option "${step.option}" in ${describeNode(node)}.`,
+          );
+        }
+        return `Selected "${chosen.value}" in ${describeNode(node)}`;
+      }
+      case 'check': {
+        if (!node) throw this.missingRef(step.ref);
+        const wanted = step.checked ?? true;
+        const state = (await this.callOn(slot, node, CHECK_SCRIPT, [
+          { name: 'checked', value: wanted },
+        ])) as { checked?: boolean } | undefined;
+        return `${state?.checked ? 'Checked' : 'Unchecked'} ${describeNode(node)}`;
+      }
+      case 'upload': {
+        if (!node) throw this.missingRef(step.ref);
+        const file = uploadPath(step.path!);
+        await slot.cdp!.send('DOM.setFileInputFiles', {
+          files: [file],
+          backendNodeId: node.backendNodeId,
+        });
+        return `Uploaded ${path.basename(file)} into ${describeNode(node)}`;
+      }
+      case 'press': {
+        if (node) await this.focusNode(slot, node);
+        await page.keyboard.press(step.key!);
+        return node ? `Pressed ${step.key} in ${describeNode(node)}` : `Pressed ${step.key}`;
+      }
+      case 'click': {
+        if (!node) throw this.missingRef(step.ref);
+        await this.clickNode(slot, node);
+        return `Clicked ${describeNode(node)}`;
+      }
+      case 'dialog': {
+        const pending = slot.dialog;
+        if (!pending) {
+          throw new SandboxHttpError(400, 'invalid_request', 'No dialog is open.');
+        }
+        slot.dialog = undefined;
+        try {
+          if (step.accept) await pending.handle.accept(step.text);
+          else await pending.handle.dismiss();
+        } catch (error) {
+          slot.dialog = pending;
+          throw new SandboxHttpError(
+            409,
+            'stale',
+            `The dialog closed before it was answered: ${
+              error instanceof Error ? error.message : 'unknown error'
+            }.`,
+          );
+        }
+        return step.accept ? `Accepted the ${pending.type} dialog` : `Dismissed the dialog`;
+      }
+    }
+  }
+
+  /** Scrolls the element into view, then dispatches a real left click at its centre. */
+  private async clickNode(slot: SessionSlot, node: BrowserSnapshotNode): Promise<void> {
+    await this.callOn(slot, node, SCROLL_SCRIPT);
+    const model = (await slot.cdp!.send('DOM.getBoxModel', {
+      backendNodeId: node.backendNodeId,
+    })) as { model?: { content: number[] } };
+    const quad = model.model?.content;
+    if (!quad || quad.length < 8) {
+      throw new SandboxHttpError(400, 'invalid_request', `${describeNode(node)} is not visible.`);
+    }
+    const x = (quad[0]! + quad[2]! + quad[4]! + quad[6]!) / 4;
+    const y = (quad[1]! + quad[3]! + quad[5]! + quad[7]!) / 4;
+    await slot.cdp!.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await slot.cdp!.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+    });
+    await slot.cdp!.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+    });
+  }
+
+  /** Focuses a node (and selects a field's text) through its DOM object. */
+  private async focusNode(slot: SessionSlot, node: BrowserSnapshotNode): Promise<void> {
+    await this.callOn(slot, node, FOCUS_SCRIPT);
+  }
+
+  /** Calls a function on a node's DOM object and returns its JSON value. */
+  private async callOn(
+    slot: SessionSlot,
+    node: BrowserSnapshotNode,
+    functionDeclaration: string,
+    args: { name: string; value: unknown }[] = [],
+  ): Promise<unknown> {
+    const resolved = (await slot.cdp!.send('DOM.resolveNode', {
+      backendNodeId: node.backendNodeId,
+    })) as { object: { objectId: string } };
+    try {
+      const reply = (await slot.cdp!.send('Runtime.callFunctionOn', {
+        objectId: resolved.object.objectId,
+        functionDeclaration,
+        arguments: args,
+        returnByValue: true,
+      })) as { result: { value?: unknown } };
+      return reply.result.value;
+    } finally {
+      await slot
+        .cdp!.send('Runtime.releaseObject', { objectId: resolved.object.objectId })
+        .catch(() => undefined);
+    }
+  }
+
+  /** The element with focus, when the registered snapshot knows it. */
+  private async focused(
+    slot: SessionSlot,
+  ): Promise<{ ref?: string; role: string; name: string } | undefined> {
+    const snapshot = slot.snapshot;
+    if (!snapshot) return undefined;
+    const evaluated = (await slot.cdp!.send('Runtime.evaluate', {
+      expression: 'document.activeElement',
+      returnByValue: false,
+    })) as { result?: { objectId?: string; subtype?: string } };
+    const objectId = evaluated.result?.objectId;
+    if (!objectId || evaluated.result?.subtype === 'null') return undefined;
+    let backendNodeId: number | undefined;
+    try {
+      const described = (await slot.cdp!.send('DOM.describeNode', { objectId })) as {
+        node?: { backendNodeId?: number };
+      };
+      backendNodeId = described.node?.backendNodeId;
+    } finally {
+      await slot.cdp!.send('Runtime.releaseObject', { objectId }).catch(() => undefined);
+    }
+    const node = snapshot.nodes.find(
+      (candidate) => backendNodeId !== undefined && candidate.backendNodeId === backendNodeId,
+    );
+    if (!node?.ref) return undefined;
+    return { ref: node.ref, role: node.role, name: node.name ?? '' };
+  }
+
+  /** The node a ref names, or a stale refusal. */
+  private nodeOf(
+    captured: CapturedSnapshot | undefined,
+    ref: string,
+    snapshot?: string,
+  ): BrowserSnapshotNode & { backendNodeId: number } {
+    const node = captured?.nodes.find(
+      (candidate) =>
+        candidate.ref === ref && candidate.interactive && candidate.backendNodeId !== undefined,
+    );
+    if (!node || !captured) {
+      throw new SandboxHttpError(
+        409,
+        'stale',
+        `No ref ${ref} in snapshot ${snapshot ?? 'the current one'}; take a new snapshot.`,
+      );
+    }
+    return node as BrowserSnapshotNode & { backendNodeId: number };
+  }
+
+  private missingRef(ref: string | undefined): SandboxHttpError {
+    return new SandboxHttpError(
+      409,
+      'stale',
+      `No ref ${ref ?? '(none)'} in the current snapshot; take a new snapshot.`,
+    );
+  }
+
+  /**
+   * Resolves a snapshot ref to the DOM node it meant. A ref from another snapshot, or one whose
+   * page revision moved, is refused as stale rather than guessed.
    */
   async resolveRef(
     sessionId: string,
@@ -466,6 +860,14 @@ export class BrowserService {
       }
       const page = context.pages()[0] ?? (await context.newPage());
       const cdp = await context.newCDPSession(page);
+      // A dialog blocks the page. Keep it until `browser.dialog` answers it, so the action that
+      // opened it can report it and the model can decide to accept or dismiss (S59).
+      page.on('dialog', (dialog) => {
+        slot.dialog = { type: dialog.type(), text: dialog.message(), handle: dialog };
+      });
+      page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame()) slot.navigations += 1;
+      });
       slot.context = context;
       slot.page = page;
       slot.cdp = cdp;
@@ -539,6 +941,10 @@ export class BrowserService {
   /** Closes the context (when there is one) and marks the session for a fresh launch. */
   private async kill(slot: SessionSlot): Promise<void> {
     slot.dead = true;
+    if (slot.dialog) {
+      void slot.dialog.handle.dismiss().catch(() => undefined);
+      slot.dialog = undefined;
+    }
     const context = slot.context;
     slot.context = undefined;
     slot.page = undefined;
@@ -577,6 +983,32 @@ export class BrowserService {
    * refs to the interactive nodes and registers the result for paging and `find` (S58).
    */
   private async capture(slot: SessionSlot): Promise<CapturedSnapshot> {
+    // A click that navigates can answer before the new document is ready; reading then fails with
+    // "execution context was destroyed". Wait for the document, but not long: a settled page is a
+    // no-op, and a page still loading past the short timeout is read as it is.
+    await slot
+      .page!.waitForLoadState('networkidle', {
+        timeout: Math.min(5_000, this.options.timeoutMs),
+      })
+      .catch(() => undefined);
+    const fresh = await this.readNodes(slot);
+    const captured: CapturedSnapshot = {
+      url: fresh.url,
+      title: fresh.title,
+      snapshot: `s${++slot.snapshotCount}`,
+      revision: slot.revision,
+      nodes: assignSnapshotRefs(fresh.nodes),
+    };
+    slot.snapshot = captured;
+    slot.url = captured.url;
+    slot.title = captured.title;
+    return captured;
+  }
+
+  /** One fresh AX tree with viewport boxes, before it is registered or merged (S58, S59). */
+  private async readNodes(
+    slot: SessionSlot,
+  ): Promise<{ url: string; title: string; nodes: BrowserSnapshotNode[] }> {
     const page = slot.page!;
     const [ax, dom] = await Promise.all([
       slot.cdp!.send('Accessibility.getFullAXTree') as unknown as Promise<{ nodes: AxNodeLike[] }>,
@@ -600,18 +1032,8 @@ export class BrowserService {
       }
     }
     const scrollY = dom?.documents?.[0]?.scrollOffsetY ?? 0;
-    const nodes = assignSnapshotRefs(nodesFromAxTree(ax.nodes, boxes, { ...viewport, scrollY }));
-    const captured: CapturedSnapshot = {
-      url: page.url(),
-      title: await page.title(),
-      snapshot: `s${++slot.snapshotCount}`,
-      revision: slot.revision,
-      nodes,
-    };
-    slot.snapshot = captured;
-    slot.url = captured.url;
-    slot.title = captured.title;
-    return captured;
+    const nodes = nodesFromAxTree(ax.nodes, boxes, { ...viewport, scrollY });
+    return { url: page.url(), title: await page.title(), nodes };
   }
 
   /** The registered snapshot a later page continues, or a stale refusal naming why. */
@@ -651,6 +1073,119 @@ interface DomSnapshotLike {
     nodes?: { backendNodeId?: number[] };
     layout?: { nodeIndex?: number[]; bounds?: SnapshotBox[] };
   }[];
+}
+
+/** What the target-fact script returns; only structural facts, never the page's text. */
+interface TargetFacts {
+  href?: string;
+  form?: { method: string; action: string };
+  cookieBanner?: boolean;
+  payment?: boolean;
+}
+
+/**
+ * Reads an element's own facts for the classifier (S59): a link's absolute target, the form a click
+ * or Enter would submit, whether it sits in a cookie banner, and whether it is a payment control.
+ * It reads attributes and form properties; it never reads or returns the page's text.
+ */
+const TARGET_FACTS_SCRIPT = `function () {
+  const el = this;
+  const tag = String(el.tagName || '').toLowerCase();
+  const type = String(el.type || '').toLowerCase();
+  const form = el.form || null;
+  const submits =
+    (tag === 'button' && (type === '' || type === 'submit')) ||
+    (tag === 'input' && (type === 'submit' || type === 'image')) ||
+    (tag !== 'a' && tag !== 'button' && form !== null);
+  let formInfo;
+  if (form && submits) {
+    formInfo = {
+      method: String(form.method || 'get').toLowerCase(),
+      action: String(form.action || location.href),
+    };
+  }
+  const href = tag === 'a' && el.href ? String(el.href) : undefined;
+  const banner = Boolean(el.closest(
+    '[id*="cookie" i], [class*="cookie" i], [aria-label*="cookie" i], ' +
+    '[id*="consent" i], [class*="consent" i], [aria-label*="consent" i]'
+  ));
+  const paymentWord = /(^|[\\s_-])(card|cvc|cvv|credit|debit|iban|payment|checkout|billing|paypal)([\\s_-]|$)/i;
+  let payment = Boolean(el.closest('[data-payment], [autocomplete^="cc-" i]'));
+  if (!payment && form) {
+    payment = Array.from(form.querySelectorAll('input, select, textarea')).some((field) => {
+      const autocomplete = String(field.getAttribute('autocomplete') || '');
+      return /^cc-/i.test(autocomplete) || paymentWord.test(field.name || '') ||
+        paymentWord.test(field.id || '');
+    });
+  }
+  return { href, form: formInfo, cookieBanner: banner, payment };
+}`;
+
+/** Scrolls an element to the middle of the viewport before its box is measured. */
+const SCROLL_SCRIPT = `function () {
+  this.scrollIntoView({ block: 'center', inline: 'center' });
+}`;
+
+/** Focuses a field and selects its contents, so `type` replaces rather than appends. */
+const FOCUS_SCRIPT = `function () {
+  this.scrollIntoView({ block: 'center', inline: 'center' });
+  this.focus();
+  if (typeof this.select === 'function') this.select();
+  else if (this.isContentEditable) {
+    const range = document.createRange();
+    range.selectNodeContents(this);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+}`;
+
+/** Sets a select's value by option value or visible label and fires the events a user would. */
+const SELECT_SCRIPT = `function (option) {
+  const wanted = String(option);
+  const options = Array.from(this.options || []);
+  const match = options.find((entry) => entry.value === wanted) ||
+    options.find((entry) => String(entry.label || entry.textContent || '').trim() === wanted);
+  if (!match) return { value: '' };
+  this.value = match.value;
+  this.dispatchEvent(new Event('input', { bubbles: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return { value: String(match.label || match.value || '').trim() };
+}`;
+
+/** Checks or unchecks a box, firing the events a user's click would. */
+const CHECK_SCRIPT = `function (checked) {
+  const wanted = Boolean(checked);
+  if (Boolean(this.checked) !== wanted) this.click();
+  return { checked: Boolean(this.checked) };
+}`;
+
+/** A node as a short line: `button "Place order"`. */
+function describeNode(node: BrowserSnapshotNode): string {
+  const role = node.role === 'StaticText' ? 'text' : node.role;
+  const name = node.name ? ` "${node.name.slice(0, 120)}"` : '';
+  return `${role}${name}`;
+}
+
+/** The absolute path of an upload, confined to the folders Chromium may read. */
+function uploadPath(given: string): string {
+  const absolute = path.isAbsolute(given) ? given : `/workspace/${given}`;
+  let resolved: string;
+  try {
+    resolved = fs.realpathSync(absolute);
+  } catch {
+    throw new SandboxHttpError(404, 'not_found', `No file at ${given}.`);
+  }
+  const allowed = ['/workspace', '/handoff'].some(
+    (root) => resolved === root || resolved.startsWith(`${root}${path.sep}`),
+  );
+  if (!allowed) {
+    throw new SandboxHttpError(403, 'outside_root', `"${given}" is outside the sandbox's folders.`);
+  }
+  if (!fs.statSync(resolved).isFile()) {
+    throw new SandboxHttpError(400, 'invalid_request', `"${given}" is not a file.`);
+  }
+  return resolved;
 }
 
 /** The page script `read` runs: visible text of the main content, or of the body as a fallback. */

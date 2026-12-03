@@ -249,7 +249,20 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
       in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
       is not in the accessibility tree and its URL cannot carry a 24k page.)*
-- [ ] **S59** Committing steps and the trust check
+- [x] **S59** Committing steps and the trust check
+      *(Protocol `/browser/act` and `/browser/inspect`; `browser.type`, `click`, `press`, `select`,
+      `check`, `upload`, `dialog` and the `act` batch are registered. `BrowserEffectClassifier` applies
+      F09's rules (same-site GET link, GET form and cookie banner are reads; POST form, committing label or
+      unknown target is external; payment is payment) from the target's own DOM facts, never page text.
+      A batch is sent one step at a time, so `BrowserStepBarrier` runs before every step and a takeover
+      stops it at the next one; at most one committing step is allowed and it must be last. External and
+      payment steps go through `TrustService`, so a card pauses the turn with the earlier fills kept, and
+      the error names the step that did not run. Actions answer a short change report (URL, title, dialog,
+      focus, small diff or "no visible change"); a navigation or a diff over 50 lines sends a fresh
+      snapshot that replaces the previous observation. Unit tests cover every classifier branch, the batch
+      rule, the per-step barrier, the approval pause, the adapter routes, the snapshot merge and dialog
+      handling. The Docker fixture shop (`browserCommit.int.test.ts`) is written but **not run yet**; it
+      needs the owner's approval for Docker.)*
 - [x] **S60** Browser takeover and profiles
       *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
       `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
