@@ -13,9 +13,12 @@ export function ChatPage() {
       </h1>
 
       {chat.error ? (
-        <p className="error chat-error" role="alert">
-          {chat.error}
-        </p>
+        <div className="chat-error" role="alert">
+          <p className="error">{chat.error}</p>
+          <button type="button" className="secondary" onClick={() => void chat.retry()}>
+            Try again
+          </button>
+        </div>
       ) : null}
 
       {chat.connection !== 'open' ? (

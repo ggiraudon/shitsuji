@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveEvent, MessageDto } from '@shitsuji/shared';
@@ -228,6 +228,62 @@ describe('the chat', () => {
     );
   });
 
+  it('loads older messages automatically when the thread reaches the top', async () => {
+    const recent = Array.from({ length: 50 }, (_, index) =>
+      message(`m${index + 1}`, index % 2 === 0 ? 'owner' : 'assistant', `Recent ${index + 1}`),
+    );
+    const older = [message('old-1', 'owner', 'Older message')];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        const before = new URL(url, 'http://localhost').searchParams.get('before');
+        return before
+          ? jsonResponse({ sessionId: SESSION, messages: older })
+          : jsonResponse({ sessionId: SESSION, messages: recent });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ChatPage />);
+    await screen.findByText('Recent 50');
+
+    const log = screen.getByRole('log');
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 500 });
+    Object.defineProperty(log, 'scrollTop', {
+      configurable: true,
+      writable: true,
+      value: 0,
+    });
+    fireEvent.scroll(log);
+
+    expect(await screen.findByText('Older message')).toBeInTheDocument();
+  });
+
+  it('offers a retry when the history cannot load', async () => {
+    let historyCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        historyCalls += 1;
+        if (historyCalls === 1) return jsonResponse({ error: 'down' }, 500);
+        return jsonResponse({
+          sessionId: SESSION,
+          messages: [message('m1', 'owner', 'Back again')],
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<ChatPage />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Back again')).toBeInTheDocument();
+  });
+
   it('renders Markdown, links in a new tab and never raw HTML', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -238,7 +294,7 @@ describe('the chat', () => {
             message(
               'm1',
               'assistant',
-              '**bold** and a [site](https://example.com)\n\n<img src=x onerror="alert(1)">',
+              '**bold** and a [site](https://example.com)\n\n```ts\nconst answer = 42;\n```\n\n<img src=x onerror="alert(1)">',
             ),
           ],
         });
@@ -252,6 +308,7 @@ describe('the chat', () => {
     const link = screen.getByRole('link', { name: 'site' });
     expect(link).toHaveAttribute('href', 'https://example.com');
     expect(link).toHaveAttribute('target', '_blank');
+    expect(container.querySelector('pre code')?.textContent).toContain('const answer = 42;');
     expect(container.querySelector('img')).toBeNull();
   });
 });

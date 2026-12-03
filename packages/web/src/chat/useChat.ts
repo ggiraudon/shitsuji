@@ -343,7 +343,11 @@ export function useChat(): ChatController {
     try {
       const page = await loadMessages({ limit: PAGE_SIZE, before: oldest });
       if (!mountedRef.current) return;
-      replaceMessages([...page.messages, ...messagesRef.current]);
+      const known = new Set(messagesRef.current.map((message) => message.id));
+      replaceMessages([
+        ...page.messages.filter((message) => !known.has(message.id)),
+        ...messagesRef.current,
+      ]);
       setHasOlder(page.messages.length >= PAGE_SIZE);
     } catch {
       if (mountedRef.current) setError('Shitsuji could not load older messages.');
@@ -383,13 +387,16 @@ export function useChat(): ChatController {
 
     function wake(): void {
       if (document.visibilityState !== 'visible') return;
-      // A laptop that slept may come back with a socket that looks open; resync either way.
-      if (socketRef.current) void resync();
-      else connect();
+      // A laptop that slept may come back with a socket that only looks open, so reconnect a stale
+      // one and resync the transcript either way.
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== 1) connect();
+      else void resync();
     }
     function online(): void {
-      if (socketRef.current) void resync();
-      else connect();
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== 1) connect();
+      else void resync();
     }
 
     document.addEventListener('visibilitychange', wake);
