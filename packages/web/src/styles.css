@@ -45,6 +45,7 @@ body,
 
 body {
   margin: 0;
+  overflow-x: hidden;
   background: var(--bg);
   color: var(--text);
   font-family:
@@ -249,6 +250,7 @@ button.signout:hover:not(:disabled) {
   width: min(100%, 960px);
   margin: 0 auto;
   padding: 24px;
+  overflow-y: auto;
   flex-direction: column;
 }
 
@@ -360,6 +362,10 @@ code {
   text-transform: uppercase;
 }
 
+.message-text {
+  overflow-wrap: anywhere;
+}
+
 .message-text > :first-child {
   margin-top: 0;
 }
@@ -373,6 +379,11 @@ code {
   overflow-x: auto;
   border-radius: 9px;
   background: var(--bg);
+}
+
+.message-text img {
+  max-width: 100%;
+  height: auto;
 }
 
 .message-text ul,
@@ -875,6 +886,31 @@ button.dock-toggle:hover:not(:disabled) {
 
   .content-split {
     padding: 16px;
+  }
+
+  .usage-table {
+    table-layout: fixed;
+  }
+
+  .usage-table th,
+  .usage-table td {
+    padding: 6px 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .receipt {
+    overflow-wrap: anywhere;
+  }
+
+  .tool-steps li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .step-target {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 }
 
