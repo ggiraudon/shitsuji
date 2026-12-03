@@ -3,6 +3,7 @@ import {
   browserBackReplySchema,
   browserCloseReplySchema,
   browserFindReplySchema,
+  browserInputReplySchema,
   browserInspectReplySchema,
   browserNavigateReplySchema,
   browserOpenReplySchema,
@@ -15,6 +16,7 @@ import {
   desktopA11yStatusReplySchema,
   desktopA11yTreeQuerySchema,
   desktopA11yTreeReplySchema,
+  desktopActiveWindowReplySchema,
   desktopClipboardReplySchema,
   desktopClipboardRequestSchema,
   desktopKeyboardRequestSchema,
@@ -54,6 +56,8 @@ import type {
   BrowserFindQuery,
   BrowserFindResult,
   BrowserImage,
+  BrowserInputRequest,
+  BrowserInputTarget,
   BrowserPageChange,
   BrowserPageSnapshot,
   BrowserPageState,
@@ -530,6 +534,14 @@ export class ShitsujiDesktop implements DesktopCapability {
     return reply.windows;
   }
 
+  async activeWindow(): Promise<DesktopWindow | undefined> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.desktopActiveWindow,
+      desktopActiveWindowReplySchema,
+    );
+    return reply.window;
+  }
+
   async windowAction(request: DesktopWindowAction): Promise<DesktopWindow[]> {
     const reply = await this.client.call(
       SANDBOX_ROUTES.desktopWindow,
@@ -711,6 +723,23 @@ export class ShitsujiBrowser implements BrowserCapability {
       revision: reply.revision,
     });
   }
+
+  /** What pixel input would act on, without opening a browser that is not there (#136). */
+  async inspectInput(
+    sessionId: SessionId,
+    request: BrowserInputRequest,
+  ): Promise<BrowserInputTarget> {
+    return this.client.call(
+      SANDBOX_ROUTES.browserInput,
+      browserInputReplySchema,
+      {
+        sessionId,
+        ...(request.x !== undefined && { x: request.x }),
+        ...(request.y !== undefined && { y: request.y }),
+      },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+  }
 }
 
 /** One open context: navigation, reading, the viewport screenshot and closing. */
@@ -820,6 +849,20 @@ class ShitsujiBrowserSession implements BrowserSession {
       SANDBOX_ROUTES.browserInspect,
       browserInspectReplySchema,
       { sessionId: this.sessionId, snapshot: request.snapshot, ref: request.ref },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+  }
+
+  /** What pixel input would act on (#136). */
+  async inspectInput(request: BrowserInputRequest): Promise<BrowserInputTarget> {
+    return this.client.call(
+      SANDBOX_ROUTES.browserInput,
+      browserInputReplySchema,
+      {
+        sessionId: this.sessionId,
+        ...(request.x !== undefined && { x: request.x }),
+        ...(request.y !== undefined && { y: request.y }),
+      },
       BROWSER_CALL_TIMEOUT_MS,
     );
   }

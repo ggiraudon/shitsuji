@@ -225,6 +225,8 @@ export interface DesktopCapability {
   screenshot(opts?: { scale?: number }, signal?: AbortSignal): Promise<DesktopImage>;
   /** The top-level windows, so the model can aim at one rather than guess coordinates. */
   windows(signal?: AbortSignal): Promise<DesktopWindow[]>;
+  /** The focused window, when the driver can tell (F10, #136). */
+  activeWindow?(signal?: AbortSignal): Promise<DesktopWindow | undefined>;
   /** Moves, resizes or focuses one window and returns the updated list (#151). */
   windowAction?(request: DesktopWindowAction, signal?: AbortSignal): Promise<DesktopWindow[]>;
   /** Performs one pointer, keyboard or launch action; the signal stops a slow one. */
@@ -530,6 +532,12 @@ export interface BrowserCapability {
   readonly cdp: boolean;
   /** Opens (or returns) the session's context and page. */
   open(sessionId: SessionId, opts?: { profile?: string }): Promise<BrowserSession>;
+  /**
+   * What pixel input would act on in an already-open session (#136). Unlike `open`, this never
+   * launches Chromium when the session has no browser; that keeps a pixel click from changing the
+   * screen just to check it.
+   */
+  inspectInput?(sessionId: SessionId, request: BrowserInputRequest): Promise<BrowserInputTarget>;
 }
 
 /** One session's browser: navigation, reading, the screenshot and closing (S57, S58). */
@@ -558,6 +566,11 @@ export interface BrowserSession {
    * its own DOM properties (S59). Never parses page text.
    */
   inspectTarget(request: BrowserTargetRequest): Promise<BrowserTargetInfo>;
+  /**
+   * What pixel input would act on (#136): the element at a display-pixel point, or the focused
+   * element when no point is given. `inPage` is false when the point is outside the page viewport.
+   */
+  inspectInput(request: BrowserInputRequest): Promise<BrowserInputTarget>;
   /** A PNG of the page viewport, scaled to fit the model, with a hash of its bytes. */
   screenshot(opts?: { scale?: number }): Promise<BrowserImage>;
   /** Closes this session's context. */
@@ -602,6 +615,27 @@ export interface BrowserTargetRequest {
   /** The element's `@eN` ref. */
   ref: string;
 }
+
+/**
+ * What pixel input in the browser would act on (#136): a display point from the latest
+ * `computer.act` screenshot, or the focused element when no point is given.
+ */
+export interface BrowserInputRequest {
+  /** X in display pixels; omit both coordinates to inspect the focused element. */
+  x?: number;
+  /** Y in display pixels. */
+  y?: number;
+}
+
+/** The element under a pixel, or the fact that the point was outside the page viewport. */
+export type BrowserInputTarget =
+  | { inPage: false }
+  | {
+      /** The point is over the page, or the focused element was read. */
+      inPage: true;
+      /** Absent when the page is there but no element could be read. */
+      target?: BrowserTargetInfo;
+    };
 
 /** An element's own facts, read from the DOM rather than from page text (F09, S59). */
 export interface BrowserTargetInfo {

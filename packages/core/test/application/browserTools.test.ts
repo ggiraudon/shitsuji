@@ -16,6 +16,7 @@ import type {
   BrowserFindQuery,
   BrowserFindResult,
   BrowserImage,
+  BrowserInputTarget,
   BrowserPageChange,
   BrowserPageSnapshot,
   BrowserPageState,
@@ -115,6 +116,10 @@ class FakeSession implements BrowserSession {
   async inspectTarget(request: BrowserTargetRequest) {
     this.calls.push({ name: 'inspectTarget', args: request });
     return this.targetResult;
+  }
+
+  async inspectInput(): Promise<BrowserInputTarget> {
+    throw new Error('not used');
   }
 
   async navigate(url: string, opts?: { waitUntil?: 'load' | 'domcontentloaded' }) {

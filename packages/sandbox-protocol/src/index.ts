@@ -389,6 +389,12 @@ export const desktopWindowsReplySchema = z
   .strict();
 export type DesktopWindowsReply = z.infer<typeof desktopWindowsReplySchema>;
 
+/** The focused top-level window, for the class of app a committing key would reach (#136). */
+export const desktopActiveWindowReplySchema = z
+  .object({ window: desktopWindowSchema.optional() })
+  .strict();
+export type DesktopActiveWindowReply = z.infer<typeof desktopActiveWindowReplySchema>;
+
 /** Move, resize or focus one window; the reply is the window list after the change (#151). */
 export const desktopWindowActionRequestSchema = z
   .object({
@@ -1127,6 +1133,44 @@ export const browserInspectReplySchema = z
   .strict();
 export type BrowserInspectReply = z.infer<typeof browserInspectReplySchema>;
 
+/**
+ * What pixel input in a Chromium window would act on (#136): a display point in the latest
+ * `computer.act` screenshot, or the focused element when no point is given (a committing key).
+ * Coordinates are display pixels, like the desktop mouse routes.
+ */
+export const browserInputRequestSchema = z
+  .object({
+    sessionId: browserSessionIdSchema,
+    /** X in display pixels; omit both coordinates to inspect the focused element. */
+    x: coordinateSchema.optional(),
+    /** Y in display pixels. */
+    y: coordinateSchema.optional(),
+  })
+  .strict()
+  .superRefine((request, ctx) => {
+    if ((request.x === undefined) !== (request.y === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [request.x === undefined ? 'x' : 'y'],
+        message: 'give both coordinates, or neither to inspect the focused element',
+      });
+    }
+  });
+export type BrowserInputRequest = z.infer<typeof browserInputRequestSchema>;
+
+/**
+ * `inPage` is false when the point is not over the page's viewport (a title bar, the address bar,
+ * the panel or another window). `target` is absent when the page is there but no element could be
+ * read; core then treats the input as an unknown outside action rather than allowing it.
+ */
+export const browserInputReplySchema = z
+  .object({
+    inPage: z.boolean(),
+    target: browserInspectReplySchema.optional(),
+  })
+  .strict();
+export type BrowserInputReply = z.infer<typeof browserInputReplySchema>;
+
 export const capabilitiesReplySchema = z
   .object({
     version: z.number().int(),
@@ -1180,6 +1224,7 @@ export const SANDBOX_ROUTES = {
   desktopInputMouse: '/desktop/input/mouse',
   desktopInputKeyboard: '/desktop/input/keyboard',
   desktopWindows: '/desktop/windows',
+  desktopActiveWindow: '/desktop/active-window',
   desktopWindow: '/desktop/window',
   desktopLaunch: '/desktop/apps/launch',
   desktopClipboard: '/desktop/clipboard',
@@ -1198,4 +1243,5 @@ export const SANDBOX_ROUTES = {
   browserBack: '/browser/back',
   browserAct: '/browser/act',
   browserInspect: '/browser/inspect',
+  browserInput: '/browser/input',
 } as const;

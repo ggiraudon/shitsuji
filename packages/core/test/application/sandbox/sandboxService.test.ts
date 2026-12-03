@@ -203,6 +203,7 @@ const fakeBrowser = (): BrowserCapability => ({
       cookieBanner: false,
       payment: false,
     }),
+    inspectInput: async () => ({ inPage: false }),
     screenshot: async () => ({
       mediaType: 'image/png',
       data: new Uint8Array(),
