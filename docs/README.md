@@ -1,8 +1,8 @@
 # Shitsuji research docs
 
 This folder holds the research and design notes for taking Shitsuji from an early prototype to a capable,
-proactive personal assistant. Implementation follows [12-fifth-pass-plan.md](12-fifth-pass-plan.md); the first
-four passes are done, including the live Telegram checks ([10-live-checks.md](10-live-checks.md)).
+proactive personal assistant. Implementation follows [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md) (the web UI), after the
+browser steps of [12-fifth-pass-plan.md](12-fifth-pass-plan.md); the first four passes are done, including the live Telegram checks ([10-live-checks.md](10-live-checks.md)).
 
 ## Read in this order
 
@@ -24,7 +24,8 @@ four passes are done, including the live Telegram checks ([10-live-checks.md](10
 | 14 | [12-fifth-pass-plan.md](12-fifth-pass-plan.md) | The fifth pass: F10 desktop and F09 browser as steps S50–S62 |
 | 15 | [13-desktop-performance.md](13-desktop-performance.md) | Desktop performance (parked): measurements, causes and candidate optimisations |
 | 16 | [14-plugin-architecture.md](14-plugin-architecture.md) | Proposal: plugins in their own repositories, trust tiers, manifest, install flow and catalogues |
-| 17 | [PROGRESS.md](PROGRESS.md) | The checklist: every pass's steps and every feature's acceptance criteria |
+| 17 | [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md) | The sixth pass: the first web UI slice (F07) and live use, as steps S63–S69 |
+| 18 | [PROGRESS.md](PROGRESS.md) | The checklist: every pass's steps and every feature's acceptance criteria |
 
 Rules for working on the code (commits, layers, tests) are in [AGENTS.md](../AGENTS.md).
 
