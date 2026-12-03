@@ -294,7 +294,10 @@ describe('the chat', () => {
             message(
               'm1',
               'assistant',
-              '**bold** and a [site](https://example.com)\n\n```ts\nconst answer = 42;\n```\n\n<img src=x onerror="alert(1)">',
+              '**bold** and a [site](https://example.com)\n\n```ts\nconst answer = 42;\n```\n\n' +
+                '![a cat](https://attacker.example/cat.png)\n\n' +
+                '![tiny](data:image/png;base64,iVBORw0KGgo=)\n\n' +
+                '<img src=x onerror="alert(1)">',
             ),
           ],
         });
@@ -309,6 +312,10 @@ describe('the chat', () => {
     expect(link).toHaveAttribute('href', 'https://example.com');
     expect(link).toHaveAttribute('target', '_blank');
     expect(container.querySelector('pre code')?.textContent).toContain('const answer = 42;');
-    expect(container.querySelector('img')).toBeNull();
+    const remote = screen.getByRole('link', { name: 'a cat' });
+    expect(remote).toHaveAttribute('href', 'https://attacker.example/cat.png');
+    expect(container.querySelector('img[src="https://attacker.example/cat.png"]')).toBeNull();
+    expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull();
+    expect(container.querySelector('img[src="x"]')).toBeNull();
   });
 });

@@ -68,6 +68,12 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   does not stop another port of the same host, so a foreign `Origin` is refused with 403.
 - **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
   scheme and host is refused with 403 before any route runs, cookie or not.
+- **Browser policy (S64).** `index.html` and every client-route fallback carry
+  `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; connect-src 'self';
+  style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`.
+  The built Vite assets, the events socket and the Computer tab's noVNC client (script, WebSocket,
+  canvas and inline styles) all come from this origin and stay inside it. S66's sandboxed `srcdoc`
+  preview will need `frame-src 'self'` added to this policy.
 - **Transcript pages.** `GET /api/sessions/:id/messages?limit=…&before=<message id>` returns the
   newest `limit` messages, oldest first; `before` returns only the messages older than that id, so the
   chat can load earlier ones as the owner scrolls up.
@@ -90,7 +96,10 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   becomes visible again, the page refetches the transcript and checks the open turn, so a reply that
   finished during the drop is not lost.
 - **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
-  in a new tab without opener access.
+- **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
+  in a new tab without opener access. A reply may load an image only from this origin, `data:` or
+  `blob:`; a remote image is shown as a plain link with its alt text, so a prompt-injected reply
+  cannot report back just by being displayed.
 - **Files and images (S66).** The composer attaches with a button, drag and drop, or paste. Images
   (PNG, JPEG, WebP or GIF, at most 5 MB) are written under the session's `sessions/<id>/images/` and
   sent to the model as image parts; the transcript stores only the reference. Other files (at most
@@ -100,6 +109,7 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   path; the chat shows a chip that opens an image, text or PDF preview, or downloads it with the
   original name and content type. Generated HTML is fetched as plain text and rendered only in a
   sandboxed `srcdoc` iframe with a no-network CSP: never a blob URL, never a same-origin document.
+  The web app's CSP names that frame in `frame-src` (S64), so the preview is not blocked.
 - **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
 
 ### Screens
