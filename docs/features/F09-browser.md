@@ -84,6 +84,7 @@ export interface BrowserSession {
   act(steps: BrowserStep[], opts?: { settleMs?: number }): Promise<PageChange>;   // 1..10, one committing
   wait(condition: WaitCondition): Promise<PageChange>;                            // load/url/selector state
   inspectTarget(ref: ElementRef): Promise<TargetInfo>;                            // label, role, form method + action URL
+  inspectInput(at: { x?: number; y?: number }): Promise<InputTarget>;             // element at a display point, or the focused one
   screenshot(opts?: { overlay?: boolean }): Promise<Image>;
   downloads(): Promise<FileRef[]>;                                                 // saved to /workspace/downloads
   close(): Promise<void>;
@@ -91,6 +92,7 @@ export interface BrowserSession {
 
 /** What an action or a wait answers: the change, never the whole page again. */
 export interface PageChange {
+  revision: number;                // the page revision after the action
   url?: string;                    // when it changed
   title?: string;                  // when it changed
   dialog?: { type: string; text: string };
@@ -142,6 +144,7 @@ export interface BrowserStep {
   key?: string;
   path?: string;
   accept?: boolean;
+  checked?: boolean;               // check's desired state; true when omitted
 }
 ```
 
@@ -235,17 +238,32 @@ vision run next to the text-only one.
 
 1. `inspectTarget(ref)` reads the element's role and label, and for a click or Enter the **form it would
    submit** (method and action URL), from the element's own properties, not by parsing the page.
-2. Rules: a link to a same-site GET page → `read`; a form with `method=GET` (a search) → `read`; a cookie-banner
-   choice → `read`; a `POST` form, a button whose label matches purchase / send / delete / confirm / publish,
-   or an unknown target → `external`; a payment field context → `payment`.
+2. Rules, in this order: a payment field context → `payment`; a `POST` form → `external`; a label matching
+   purchase / send / delete / remove / confirm / publish / subscribe / unsubscribe / book / reserve / submit →
+   `external` (even on a GET form or a same-site link); a cookie-banner choice → `read` only when it is not a
+   POST submit and carries no committing label; a `method=GET` form (a search) → `read`; a same-site link →
+   `read`; a link to another site or an unknown target → `external`. The consent wrapper many checkouts put
+   around "Place order" therefore cannot downgrade it.
 3. `external` goes to the trust judge ([F11](F11-trust-and-approvals.md)) with a short description of the
    target ("button 'Place order', submits POST to shop.example/order"), never the page text.
 
-**Batches.** `browser.act` may fill, select and check several fields in one call (`write_local`, no judge);
-a batch may contain **at most one committing step, and it must be last**. That step is classified and judged
-on its own before it runs, so a batch cannot bury several outside actions behind one decision. If it needs a
-card, the earlier fills stay and the turn pauses; if it is a read, the batch runs through. The classifier
-never sees the page text, only the step's target.
+**Pixel input.** A committing `computer.act` action ([F10](F10-desktop.md)) in a Chromium window is
+classified by the same rules (#136). When the window under the point (or the focused window, for
+Enter/Space) is Chromium, `inspectInput` translates the display point to the page viewport with
+Chromium's own window origin and chrome height, reads the element the pixel would hit from its DOM
+properties, and feeds the same `TargetInfo` to `BrowserEffectClassifier`. A point outside the page
+viewport, a browser that cannot answer, or an element with no usable target is `external`: an unknown
+target is never allowed silently. A click in a non-browser window and the reads (`screenshot`, `ocr`,
+`move`) are unchanged.
+
+**Batches.** `browser.act` may fill, select, check and upload several fields in one call (`write_local`,
+no judge); a batch may contain **at most one committing step, and it must be last**. That step is
+classified and judged on its own before it runs, so a batch cannot bury several outside actions behind
+one decision. If it needs a card, the earlier fills stay and the turn pauses; if it is a read, the batch
+runs through. The classifier never sees the page text, only the step's target. Only a click, an accepted
+dialog, or a key that submits or activates (Enter or Space) is committing; Tab, the arrows and Escape
+are fills. Core sends the steps to the daemon one at a time, so the write barrier and the classifier sit
+between two steps of the same tool call.
 
 ### Network rules
 

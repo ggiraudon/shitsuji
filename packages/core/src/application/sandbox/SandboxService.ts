@@ -22,10 +22,13 @@ import type { EgressProbe } from './EgressProbe.js';
 import { workspaceTools, type ExecOptions } from './tools/index.js';
 import { asUntrustedTool } from './tools/untrusted.js';
 import { browserTools } from '../browser/BrowserTools.js';
+import { BrowserStepBarrier } from '../browser/BrowserStepBarrier.js';
 import { computerActTools } from '../desktop/ComputerActTool.js';
 import { desktopA11yTools } from '../desktop/DesktopA11yTools.js';
 import { takeControlTools } from '../desktop/TakeControlTool.js';
 import { browserTakeoverTools } from '../browser/BrowserTakeoverTool.js';
+import type { ApprovalService } from '../trust/ApprovalService.js';
+import type { TrustPolicy } from '../trust/TrustPolicy.js';
 
 export interface SandboxServiceDeps {
   driver: SandboxDriver;
@@ -39,6 +42,10 @@ export interface SandboxServiceDeps {
   egress: EgressProbe;
   /** Whether the vision purpose's model can see images; gates computer.act (S53). */
   vision?: boolean;
+  /** The trust policy a committing browser step asks before it runs (S59). */
+  trust?: TrustPolicy;
+  /** Records the end of an approved browser step (S59). */
+  approvals?: ApprovalService;
   log: Logger;
   /**
    * How long a cold start waits for the driver's health check (S49). Compose starts core after the
@@ -173,10 +180,21 @@ export class SandboxService {
         ? desktopA11yTools(sandbox.desktop, () => this.ownerControl)
         : []),
       ...(sandbox.desktop && this.takeControl ? takeControlTools(this.takeControl) : []),
-      ...(sandbox.browser ? browserTools(sandbox.browser, sandbox.files) : []),
+      ...(sandbox.browser
+        ? browserTools(sandbox.browser, sandbox.files, {
+            barrier: new BrowserStepBarrier(() => this.desktopMode),
+            ...(this.deps.trust && { trust: this.deps.trust }),
+            ...(this.deps.approvals && { approvals: this.deps.approvals }),
+          })
+        : []),
+
       ...(sandbox.browser && this.takeControl ? browserTakeoverTools(this.takeControl) : []),
       ...(sandbox.files && sandbox.desktop && this.deps.vision
-        ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl)
+        ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl, {
+            ...(sandbox.browser && { browser: sandbox.browser }),
+            ...(this.deps.trust && { trust: this.deps.trust }),
+            ...(this.deps.approvals && { approvals: this.deps.approvals }),
+          })
         : []),
       ...this.extraToolsOf(driver),
     ];

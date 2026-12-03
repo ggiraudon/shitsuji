@@ -617,6 +617,34 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       );
     });
 
+    it('budget: claims one limit notice per owner, period and kind', async () => {
+      const repos = await create();
+      await seed(repos);
+      const other: OwnerId = asId('owner-2');
+      await repos.owners.upsert({ id: other, displayName: 'Alex', timezone: 'UTC', locale: 'en' });
+      const march = new Date(Date.UTC(2026, 2, 1));
+      const april = new Date(Date.UTC(2026, 3, 1));
+      const claim = (
+        ownerId: OwnerId,
+        periodStart: Date,
+        kind: 'monthly_limit' | 'background_allowance',
+      ) => repos.budget.claimLimitNotice({ ownerId, periodStart, kind });
+
+      expect(await claim(owner, march, 'monthly_limit')).toBe(true);
+      expect(await claim(owner, march, 'monthly_limit')).toBe(false);
+      expect(await claim(owner, march, 'background_allowance')).toBe(true);
+      expect(await claim(owner, march, 'background_allowance')).toBe(false);
+      expect(await claim(other, march, 'monthly_limit')).toBe(true);
+      expect(await claim(owner, april, 'monthly_limit')).toBe(true);
+
+      // Two cores claiming at once: exactly one wins.
+      const concurrent = await Promise.all([
+        claim(other, april, 'background_allowance'),
+        claim(other, april, 'background_allowance'),
+      ]);
+      expect(concurrent.filter(Boolean)).toHaveLength(1);
+    });
+
     it('stores channel bindings, their verification and their session (S31)', async () => {
       const repos = await create();
       const { session } = await seed(repos);
