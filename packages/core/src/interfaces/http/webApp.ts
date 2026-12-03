@@ -174,6 +174,16 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The browser policy for the app shell (S64): only the app's own code, styles, sockets and images,
+ * plus `data:`/`blob:` images the chat may show. Inline styles are needed by the pinned noVNC
+ * client; it and the built Vite output load everything from this origin. No framing, no plugins and
+ * no base URL rewriting. S66's `srcdoc` previews will need `frame-src 'self'` added here.
+ */
+export const WEB_APP_CSP =
+  "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; " +
+  "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
+/**
  * Serves the built web app at `/` (U2, S63): hashed assets with a long cache, `index.html` for any
  * client route, and 404 rather than the shell for a missing asset or a reserved path. Registered
  * last, after every API and viewer route.
@@ -192,12 +202,14 @@ async function serveWebApp(c: Context, root: string): Promise<Response> {
 
   const file = await readIfFile(root, relative);
   if (file) {
-    return c.body(file.body, 200, {
+    const headers: Record<string, string> = {
       'content-type':
         CONTENT_TYPES[path.extname(relative).toLowerCase()] ?? 'application/octet-stream',
       'cache-control': cacheControlFor(relative),
       'x-content-type-options': 'nosniff',
-    });
+    };
+    if (relative === 'index.html') headers['content-security-policy'] = WEB_APP_CSP;
+    return c.body(file.body, 200, headers);
   }
   // A missing file with an extension is a stale asset, not a client route: fail it instead of
   // answering HTML under a script's content type.
@@ -209,6 +221,7 @@ async function serveWebApp(c: Context, root: string): Promise<Response> {
     'content-type': CONTENT_TYPES['.html']!,
     'cache-control': 'no-cache',
     'x-content-type-options': 'nosniff',
+    'content-security-policy': WEB_APP_CSP,
   });
 }
 
