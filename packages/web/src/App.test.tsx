@@ -6,6 +6,11 @@ import type { MessageDto } from '@shitsuji/shared';
 import { App } from './App';
 import { FakeSocket } from './test/fakeSocket';
 
+// The Computer tab's noVNC client is exercised in its own tests; here it is only a route target.
+vi.mock('./computer/ComputerView', () => ({
+  ComputerView: () => <div data-testid="computer-view">The desktop</div>,
+}));
+
 /** A minimal fetch response when the client reads only `ok` and `status`. */
 function response(status: number): Response {
   return { ok: status >= 200 && status < 300, status } as Response;
@@ -35,6 +40,19 @@ function serve(options: ApiOptions = {}): ReturnType<typeof vi.fn> {
         sessionId: options.session ? 'session-1' : null,
         messages: options.messages ?? [],
       });
+    }
+    if (url.startsWith('/api/usage')) {
+      return jsonResponse({
+        since: '2026-12-01T00:00:00.000Z',
+        calls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cost: null,
+        rows: [],
+      });
+    }
+    if (url.startsWith('/api/activity')) {
+      return jsonResponse({ since: '2026-12-01T00:00:00.000Z', receipts: [] });
     }
     return jsonResponse({});
   });
@@ -174,6 +192,17 @@ describe('app shell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Chat' }));
     expect(screen.getByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it('sends the old /desktop bookmark to the Computer tab (S67)', async () => {
+    serve({ signIn: 204 });
+    renderApp(['/desktop']);
+
+    await signIn();
+
+    expect(await screen.findByRole('heading', { name: 'Computer' })).toBeInTheDocument();
+    expect(screen.getByTestId('computer-view')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Computer' })).toHaveClass('active');
   });
 
   it('keeps a bookmarked tab through sign-in', async () => {

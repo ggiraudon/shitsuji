@@ -73,8 +73,9 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   chat can load earlier ones as the owner scrolls up.
 - **The app shell (S63).** One bar lists **Chat** (`/`), **Computer** (`/computer`) and **Usage**
   (`/usage`); each is a real address, so Back and bookmarks work, and the sign-out sits in the bar.
-  Under 640 px the bar becomes a fixed bottom tab bar. Computer and Usage are placeholders until S67;
-  `/desktop` stays until the Computer tab works (U6).
+  Under 640 px the bar becomes a fixed bottom tab bar. S67 fills Computer and Usage; a signed-in web
+  request to `/desktop` redirects to `/computer`, while the standalone viewer keeps working for its
+  own viewer cookie (U6).
 - **Development.** `pnpm --filter @shitsuji/web dev` runs Vite with a proxy for `/api`, `/api/events`
   and `/desktop` to a local `core`, so the dev server and the built app use the same routes.
 
