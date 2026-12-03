@@ -206,14 +206,19 @@ describe('web sign-in (W3, S63)', () => {
 });
 
 describe('the served web app (W2, S63)', () => {
+  const CSP =
+    "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; " +
+    "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+
   it('serves index.html at / and for client routes, with a revalidating cache', async () => {
     const { app } = setup({ webRoot: await distFixture() });
 
-    for (const route of ['/', '/chat', '/chat/thread-1']) {
+    for (const route of ['/', '/index.html', '/chat', '/chat/thread-1']) {
       const response = await app.request(route);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
       expect(response.headers.get('cache-control')).toBe('no-cache');
+      expect(response.headers.get('content-security-policy')).toBe(CSP);
       expect(await response.text()).toContain('id="root"');
     }
   });
