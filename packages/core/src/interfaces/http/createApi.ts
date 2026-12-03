@@ -298,7 +298,7 @@ export function createApi(deps: ApiDeps): Hono {
     const name = fileNameOf(path);
     const presentation = presentationOf(name);
     const download = c.req.query('download') === '1' || presentation.kind === 'other';
-    return new Response(bytes, {
+    return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
         'Content-Type': presentation.mediaType,
