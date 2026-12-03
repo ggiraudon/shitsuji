@@ -292,7 +292,12 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       request card opens the Computer tab through `useComputerActions()` on `/computer?take=1`.
       Component tests cover the card, the Telegram-side close, the badge, stored and live steps and the
       takeover button; an API test answers the same approval with the browser cookie.)*
-- [ ] **S66** Files and images
+- [x] **S66** Files and images
+      *(Composer attachments by button, drag and drop and paste; images become image parts, other files
+      land in handoff with the path named. Reply file references show preview chips for images, text
+      and PDF, every file downloads with its own name and type, and generated HTML runs only in a
+      sandboxed srcdoc iframe. /api/files sends a sandbox CSP except for PDF; a message with files
+      refuses a body session id that names no session.)*
 - [x] **S67** Computer and usage
       *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the
       S51 relay by default; **Take control** and **Give back** call the existing `/desktop/take`,

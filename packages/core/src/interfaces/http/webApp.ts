@@ -177,11 +177,12 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  * The browser policy for the app shell (S64): only the app's own code, styles, sockets and images,
  * plus `data:`/`blob:` images the chat may show. Inline styles are needed by the pinned noVNC
  * client; it and the built Vite output load everything from this origin. No framing, no plugins and
- * no base URL rewriting. S66's `srcdoc` previews will need `frame-src 'self'` added here.
+ * no base URL rewriting. `frame-src 'self'` admits the sandboxed `srcdoc` file previews (S66).
  */
 export const WEB_APP_CSP =
   "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; " +
-  "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+  "style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; " +
+  "base-uri 'none'; object-src 'none'";
 
 /**
  * Serves the built web app at `/` (U2, S63): hashed assets with a long cache, `index.html` for any

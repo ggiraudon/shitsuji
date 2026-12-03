@@ -1,5 +1,6 @@
 import { serializeError } from '../../domain/errors.js';
 import { newId, type OwnerId, type SessionId, type TurnId } from '../../domain/model/ids.js';
+import type { ImageAttachment } from '../../domain/model/Message.js';
 import type { Logger } from '../../ports/Logger.js';
 import { Session, type SessionKind } from '../../domain/model/Session.js';
 import type { Thread } from '../../domain/model/Thread.js';
@@ -22,6 +23,11 @@ export interface SubmitOptions {
   channel?: string;
   /** What starts the turn, when it starts one; defaults to `user`, or `resume` after a question. */
   source?: TurnSource;
+  /**
+   * Images the owner attached, already stored under the workspace and referenced by `ref` (S66).
+   * They become image parts next to the text; bytes never enter the transcript.
+   */
+  images?: readonly ImageAttachment[];
 }
 
 /** What `submit` returns: the session and turn that now answer the message. */
@@ -99,7 +105,15 @@ export class MessageIntake {
           turnId: turn.id,
           role: 'user',
           author: 'owner',
-          parts: [{ type: 'text', text: content }],
+          parts: [
+            ...(content ? ([{ type: 'text', text: content }] as const) : []),
+            ...(opts.images ?? []).map((image) => ({
+              type: 'image' as const,
+              mediaType: image.mediaType,
+              ...(image.ref && { ref: image.ref }),
+              ...(image.name && { name: image.name }),
+            })),
+          ],
           channel: opts.channel,
           withdrawn: false,
           createdAt: clock.now(),

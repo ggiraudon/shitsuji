@@ -96,9 +96,20 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   becomes visible again, the page refetches the transcript and checks the open turn, so a reply that
   finished during the drop is not lost.
 - **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
+- **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
   in a new tab without opener access. A reply may load an image only from this origin, `data:` or
   `blob:`; a remote image is shown as a plain link with its alt text, so a prompt-injected reply
   cannot report back just by being displayed.
+- **Files and images (S66).** The composer attaches with a button, drag and drop, or paste. Images
+  (PNG, JPEG, WebP or GIF, at most 5 MB) are written under the session's `sessions/<id>/images/` and
+  sent to the model as image parts; the transcript stores only the reference. Other files (at most
+  25 MB each and 50 MB per message) go to the workspace `handoff` folder and the message names the
+  path the agent should read. The browser checks the limits first and core checks them again.
+- **File previews (S66).** A reply can name a workspace file as a Markdown link or an inline code
+  path; the chat shows a chip that opens an image, text or PDF preview, or downloads it with the
+  original name and content type. Generated HTML is fetched as plain text and rendered only in a
+  sandboxed `srcdoc` iframe with a no-network CSP: never a blob URL, never a same-origin document.
+  The web app's CSP names that frame in `frame-src` (S64), so the preview is not blocked.
 - **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
 
 ### Approvals and activity (S65)
