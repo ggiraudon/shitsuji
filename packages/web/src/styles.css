@@ -459,6 +459,136 @@ code {
   margin: 0;
 }
 
+/* Approval cards, the "needs you" badge and a turn's tool steps (S65). */
+.approval-card,
+.takeover-card {
+  max-width: min(100%, 720px);
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.approval-card h3,
+.takeover-card h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.approval-summary {
+  margin: 0 0 8px;
+}
+
+.approval-details {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+
+.approval-details div {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 8px;
+}
+
+.approval-details dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.approval-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-actions,
+.takeover-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-actions button,
+.takeover-actions button {
+  width: auto;
+}
+
+.approval-error {
+  margin-bottom: 8px;
+}
+
+.approval-sending {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.approval-badge {
+  width: auto;
+  align-self: center;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.85rem;
+}
+
+.takeover-reason {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.tool-steps {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.tool-steps summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.tool-steps li {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.step-tool {
+  font-weight: 600;
+}
+
+.step-target {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-outcome.ok {
+  color: var(--muted);
+}
+
+.step-outcome.other {
+  color: var(--danger);
+}
+
+.tool-steps time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The tab bar moves to the bottom on a phone (S63), leaving room under the content. */
 @media (max-width: 640px) {
   .shell {

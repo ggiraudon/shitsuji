@@ -41,6 +41,9 @@ function serve(options: ApiOptions = {}): ReturnType<typeof vi.fn> {
         messages: options.messages ?? [],
       });
     }
+    if (url.startsWith('/api/approvals')) {
+      return jsonResponse({ approvals: [] });
+    }
     if (url.startsWith('/api/usage')) {
       return jsonResponse({
         since: '2026-12-01T00:00:00.000Z',

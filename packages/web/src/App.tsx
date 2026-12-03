@@ -13,7 +13,8 @@ type AuthState = 'checking' | 'signedOut' | 'signedIn';
 /**
  * S64: the session cookie is checked on load, so a reload keeps the owner signed in. Chat (`/`),
  * Computer (`/computer`) and Usage (`/usage`) are real addresses; S67 fills the latter two and
- * sends the old `/desktop` bookmark to the Computer tab.
+ * sends the old `/desktop` bookmark to the Computer tab. The Computer actions are shared with the
+ * chat's takeover card (S65).
  */
 export function App() {
   const [auth, setAuth] = useState<AuthState>('checking');

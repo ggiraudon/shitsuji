@@ -38,8 +38,7 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 |-------|-----------|
 | `turn.status` | Working indicator, Stop button |
 | `turn.text_delta` | Streaming reply |
-| `turn.activity` | Live status line ("Reading the invoice…") and activity list |
-| `tool.started` / `tool.finished` | Activity entries; command output for workspace commands |
+| `tool.started` / `tool.finished` | Live status line ("Reading the invoice…") and a turn's activity entries |
 | `approval.requested` / `approval.resolved` | Approval card appears / closes on every client |
 | `task.updated` | Task card progress |
 | `desktop.frame` | Thumbnail of the agent's screen (low rate) |
@@ -101,6 +100,23 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   `blob:`; a remote image is shown as a plain link with its alt text, so a prompt-injected reply
   cannot report back just by being displayed.
 - **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
+
+### Approvals and activity (S65)
+
+- **Approval cards.** The chat loads the pending approvals for the main session and adds a card when
+  `approval.requested` arrives. A card names the action (tool and effect), the target and the reason,
+  and answers one approval by id through `POST /api/approvals/:id`; `approval.resolved` removes it on
+  every client, including when the same card was answered on Telegram. A reload brings back the cards
+  that are still pending.
+- **The "needs you" badge.** When a pending card is scrolled out of view, a badge above the composer
+  says how many are waiting; it brings the thread back to the cards.
+- **Tool steps.** Each reply shows its turn's tool calls as a compact, expandable list: the tool, a
+  short target, the outcome and the time, from the `/api/activity` receipts. While a turn streams, the
+  steps appear from `tool.started` / `tool.finished` as they happen.
+- **Takeover requests.** `computer.request_takeover` and `browser.request_takeover` show a card whose
+  **Open Computer** goes through `useComputerActions().openComputer({ takeControl: true })`, landing on
+  `/computer?take=1` with the keyboard on Take control (S67); **Dismiss** clears it. The card labels
+  the request as the agent's own words.
 
 ### Screens
 

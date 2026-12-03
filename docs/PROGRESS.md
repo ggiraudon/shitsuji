@@ -174,9 +174,8 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       The driver advertises `desktop: { accessibility: false, screenshots: true, takeControl: false }`;
       the conformance suite runs desktop tests only when claimed. The integration test launches Thunar,
       clicks, types a path and sees it in OCR. The desktop image adds `tesseract-ocr-eng`.
-      **Follow-up #136:** a committing pixel input in Chromium (click, double/right click, Enter/Space)
-      is now classified by the F09 rules and may ask; an unknown in-page target is `external`. Reads
-      stay `read` and a click in another app stays local.)*
+      **Known risk:** Chromium input is `write_local` until the browser rules land in F09
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)); the owner accepted this for S53.)*
 - [x] **S54** The accessibility tree: `desktop.inspect` and `desktop.act`
       *(`sandbox-protocol` and `sandboxd` expose tree, find, act and status routes. A Python AT-SPI
       helper (`python3-gi`, `gir1.2-atspi-2.0`, `python3-pyatspi`) runs as uid 1000 — the desktop
@@ -193,8 +192,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       the driver reports a helper that answered (no vision needed). The startup check logs which
       allowed apps publish a tree, a missing one is also in `/status`, and `/capabilities` claims
       accessibility only while the helper is up. Conformance and integration tests cover Thunar, the
-      terminal and Chromium, a real set_text/click and a stale ref after the window closes. A Chromium
-      click by AT-SPI ref stays `write_local`; the `computer.act` pixel path is covered by #136.)*
+      terminal and Chromium, a real set_text/click and a stale ref after the window closes. The
+      Chromium input gap remains as recorded for S53
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
 - [x] **S55** Take control and Give back
       *(`SandboxService` holds the `agent` | `owner` mode. In owner mode `computer.act` keeps only
       `screenshot` and `ocr`, `desktop.act` is refused, and screenshots/tree reads still work.
@@ -211,8 +211,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       screenshot, otherwise with a hint to use `desktop.inspect`. Every resume is a compare-and-set
       from `waiting`, so a double Give back cannot resume twice. Unit tests cover mode changes,
       refusals, expiry, restart and the double-resume guard; the API integration test takes control,
-      sends full-control pointer input, and sees the full stream close on Give back. Chromium pixel
-      input is judged separately by the #136 follow-up recorded under S53.)*
+      sends full-control pointer input, and sees the full stream close on Give back. The Chromium
+      input gap remains as recorded for S53
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
 - [x] **S56** The desktop end to end
       *(The real Calc flow works through the tree: launch LibreOffice, find and click Calc, find A1/B1,
       focus and type with `desktop.act` (`type` plus `key`), save with `ctrl+s`, set the filename in
@@ -248,20 +249,7 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
       in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
       is not in the accessibility tree and its URL cannot carry a 24k page.)*
-- [x] **S59** Committing steps and the trust check
-      *(Protocol `/browser/act` and `/browser/inspect`; `browser.type`, `click`, `press`, `select`,
-      `check`, `upload`, `dialog` and the `act` batch are registered. `BrowserEffectClassifier` applies
-      F09's rules (same-site GET link, GET form and cookie banner are reads; POST form, committing label or
-      unknown target is external; payment is payment) from the target's own DOM facts, never page text.
-      A batch is sent one step at a time, so `BrowserStepBarrier` runs before every step and a takeover
-      stops it at the next one; at most one committing step is allowed and it must be last. External and
-      payment steps go through `TrustService`, so a card pauses the turn with the earlier fills kept, and
-      the error names the step that did not run. Actions answer a short change report (URL, title, dialog,
-      focus, small diff or "no visible change"); a navigation or a diff over 50 lines sends a fresh
-      snapshot that replaces the previous observation. Unit tests cover every classifier branch, the batch
-      rule, the per-step barrier, the approval pause, the adapter routes, the snapshot merge and dialog
-      handling. The Docker fixture shop (`browserCommit.int.test.ts`) is written but **not run yet**; it
-      needs the owner's approval for Docker.)*
+- [ ] **S59** Committing steps and the trust check
 - [x] **S60** Browser takeover and profiles
       *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
       `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
@@ -295,7 +283,15 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       turn and the transcript. Markdown renders with raw HTML off and links in a new tab (U1), and the
       session cookie is checked on load so a reload stays signed in. Component tests use a fake socket
       for streaming, Stop, steering, reconnect/resync and older pages.)*
-- [ ] **S65** Approvals and activity
+- [x] **S65** Approvals and activity
+      *(Pending approvals load with the chat and `approval.requested` adds a card naming the action,
+      target and reason; Approve/Deny answers by id with the session cookie, and `approval.resolved`
+      closes the card even when Telegram answered it. A badge counts the cards scrolled out of view.
+      Each reply shows its turn's tool steps from `/api/activity` with the tool, target, outcome and
+      time in an expandable list, with live steps from the tool events while it streams. A takeover
+      request card opens the Computer tab through `useComputerActions()` on `/computer?take=1`.
+      Component tests cover the card, the Telegram-side close, the badge, stored and live steps and the
+      takeover button; an API test answers the same approval with the browser cookie.)*
 - [ ] **S66** Files and images
 - [x] **S67** Computer and usage
       *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the

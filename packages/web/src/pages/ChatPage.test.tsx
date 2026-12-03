@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LiveEvent, MessageDto } from '@shitsuji/shared';
+import type { ApprovalDto, LiveEvent, MessageDto } from '@shitsuji/shared';
+import { ComputerActionsProvider } from '../computer/TakeoverContext';
 import { ChatPage } from './ChatPage';
 import { FakeSocket } from '../test/fakeSocket';
 
@@ -15,7 +17,12 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as Response;
 }
 
-function message(id: string, author: 'owner' | 'assistant', text: string): MessageDto {
+function message(
+  id: string,
+  author: 'owner' | 'assistant',
+  text: string,
+  turnId?: string,
+): MessageDto {
   return {
     id,
     role: author === 'owner' ? 'user' : 'assistant',
@@ -25,7 +32,46 @@ function message(id: string, author: 'owner' | 'assistant', text: string): Messa
     toolResults: [],
     withdrawn: false,
     createdAt: '2026-12-01T10:00:00.000Z',
+    ...(turnId && { turnId }),
   };
+}
+
+function renderChat() {
+  return render(
+    <MemoryRouter>
+      <ComputerActionsProvider>
+        <ChatPage />
+        <LocationProbe />
+      </ComputerActionsProvider>
+    </MemoryRouter>,
+  );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <p data-testid="path">{`${location.pathname}${location.search}`}</p>;
+}
+
+function approval(overrides: Partial<ApprovalDto> = {}): ApprovalDto {
+  return {
+    id: 'a1',
+    turnId: 't1',
+    sessionId: SESSION,
+    tool: 'shell.exec',
+    effect: 'execute',
+    target: 'workspace',
+    summary: 'shell.exec (execute) "rm -rf build"',
+    reason: 'It deletes files.',
+    arguments: {},
+    actionHash: 'a'.repeat(64),
+    status: 'pending',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function activity(receipts: unknown[] = []) {
+  return jsonResponse({ since: '2026-12-01T00:00:00.000Z', receipts });
 }
 
 function delta(turnId: string, text: string): LiveEvent {
@@ -55,7 +101,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
 
     expect(await screen.findByText('Say hello to start the conversation.')).toBeInTheDocument();
     const socket = FakeSocket.instances[0]!;
@@ -91,7 +137,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
     await screen.findByText('Say hello to start the conversation.');
 
     const socket = FakeSocket.instances[0]!;
@@ -123,7 +169,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
     await screen.findByText('Say hello to start the conversation.');
 
     const socket = FakeSocket.instances[0]!;
@@ -167,7 +213,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
     await screen.findByText('Hello');
 
     const first = FakeSocket.instances[0]!;
@@ -215,7 +261,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
     await screen.findByText('Recent 50');
 
     const user = userEvent.setup();
@@ -244,7 +290,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
     await screen.findByText('Recent 50');
 
     const log = screen.getByRole('log');
@@ -275,7 +321,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    renderChat();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load/i);
     const user = userEvent.setup();
@@ -305,7 +351,7 @@ describe('the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    const { container } = render(<ChatPage />);
+    const { container } = renderChat();
 
     expect(await screen.findByText('bold')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'site' });
@@ -317,5 +363,244 @@ describe('the chat', () => {
     expect(container.querySelector('img[src="https://attacker.example/cat.png"]')).toBeNull();
     expect(container.querySelector('img[src^="data:image/png"]')).not.toBeNull();
     expect(container.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  it('shows a pending approval and answers it by id', async () => {
+    const pending = approval();
+    let answered = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({
+          sessionId: SESSION,
+          messages: [message('m1', 'owner', 'Delete it')],
+        });
+      }
+      if (url === '/api/approvals') {
+        return jsonResponse({ approvals: answered ? [] : [pending] });
+      }
+      if (url === '/api/approvals/a1') {
+        answered = true;
+        return jsonResponse({ approval: { ...pending, status: 'approved' } });
+      }
+      if (url.startsWith('/api/activity')) return activity();
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+
+    const card = await screen.findByRole('region', { name: 'Approval needed' });
+    expect(card).toHaveTextContent('shell.exec');
+    expect(card).toHaveTextContent('workspace');
+    expect(card).toHaveTextContent('It deletes files.');
+
+    const user = userEvent.setup();
+    await user.click(within(card).getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/approvals/a1', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision: 'approve' }),
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText('Approval needed')).not.toBeInTheDocument());
+  });
+
+  it('closes an approval card that is resolved somewhere else', async () => {
+    let pending: ApprovalDto[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({ sessionId: SESSION, messages: [] });
+      }
+      if (url === '/api/approvals') return jsonResponse({ approvals: pending });
+      if (url.startsWith('/api/activity')) return activity();
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+    await screen.findByText('Say hello to start the conversation.');
+
+    const socket = FakeSocket.instances[0]!;
+    await act(async () => socket.open());
+
+    pending = [approval()];
+    await act(async () => {
+      socket.emit({
+        type: 'approval.requested',
+        approvalId: 'a1',
+        turnId: 't1',
+        sessionId: SESSION,
+        tool: 'shell.exec',
+        effect: 'execute',
+        summary: 'shell.exec (execute)',
+        actionHash: 'a'.repeat(64),
+      });
+    });
+    expect(await screen.findByRole('region', { name: 'Approval needed' })).toBeInTheDocument();
+
+    act(() =>
+      socket.emit({
+        type: 'approval.resolved',
+        approvalId: 'a1',
+        turnId: 't1',
+        sessionId: SESSION,
+        status: 'approved',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText('Approval needed')).not.toBeInTheDocument());
+  });
+
+  it('shows a badge when a pending approval card is out of view', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({
+          sessionId: SESSION,
+          messages: [message('m1', 'owner', 'Delete it')],
+        });
+      }
+      if (url === '/api/approvals') return jsonResponse({ approvals: [approval()] });
+      if (url.startsWith('/api/activity')) return activity();
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+    await screen.findByRole('region', { name: 'Approval needed' });
+
+    const log = screen.getByRole('log');
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 500 });
+    Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 0 });
+    fireEvent.scroll(log);
+
+    const badge = await screen.findByRole('button', { name: '1 approval needs you' });
+    const user = userEvent.setup();
+    await user.click(badge);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '1 approval needs you' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows a turn's tool steps from the activity receipts", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({
+          sessionId: SESSION,
+          messages: [
+            message('m1', 'owner', 'Check the build'),
+            message('m2', 'assistant', 'Saved.', 't1'),
+          ],
+        });
+      }
+      if (url === '/api/approvals') return jsonResponse({ approvals: [] });
+      if (url.startsWith('/api/activity')) {
+        return activity([
+          {
+            turnId: 't1',
+            sessionId: SESSION,
+            tool: 'shell.exec',
+            toolCallId: 'c1',
+            effect: 'execute',
+            target: 'workspace',
+            outcome: 'ok',
+            durationMs: 120,
+            at: '2026-12-01T10:00:01.000Z',
+          },
+        ]);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+
+    await screen.findByText('Saved.');
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('1 step'));
+
+    expect(await screen.findByText('shell.exec')).toBeInTheDocument();
+    expect(screen.getByText('workspace')).toBeInTheDocument();
+    expect(screen.getByText('ok')).toBeInTheDocument();
+  });
+
+  it('shows tool steps while the reply is still streaming', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({ sessionId: SESSION, messages: [] });
+      }
+      if (url === '/api/approvals') return jsonResponse({ approvals: [] });
+      if (url.startsWith('/api/activity')) return activity();
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+    await screen.findByText('Say hello to start the conversation.');
+
+    const socket = FakeSocket.instances[0]!;
+    await act(async () => socket.open());
+    act(() => socket.emit(running('t1')));
+    act(() => socket.emit(delta('t1', 'Working')));
+    act(() =>
+      socket.emit({
+        type: 'tool.started',
+        turnId: 't1',
+        sessionId: SESSION,
+        toolName: 'browser.snapshot',
+        toolCallId: 'call-1',
+      }),
+    );
+    act(() =>
+      socket.emit({
+        type: 'tool.finished',
+        turnId: 't1',
+        sessionId: SESSION,
+        toolName: 'browser.snapshot',
+        toolCallId: 'call-1',
+        ok: true,
+      }),
+    );
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByText('1 step'));
+    expect(await screen.findByText('browser.snapshot')).toBeInTheDocument();
+    expect(screen.getByText('ok')).toBeInTheDocument();
+  });
+
+  it('opens the Computer tab from a takeover request', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({ sessionId: SESSION, messages: [] });
+      }
+      if (url === '/api/approvals') return jsonResponse({ approvals: [] });
+      if (url.startsWith('/api/activity')) return activity();
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderChat();
+    await screen.findByText('Say hello to start the conversation.');
+
+    const socket = FakeSocket.instances[0]!;
+    await act(async () => socket.open());
+    await act(async () => {
+      socket.emit({
+        type: 'tool.started',
+        turnId: 't1',
+        sessionId: SESSION,
+        toolName: 'computer.request_takeover',
+        toolCallId: 'call-1',
+      });
+    });
+
+    expect(await screen.findByText('The agent asks for your desktop')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open Computer' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/computer?take=1');
   });
 });
