@@ -51,12 +51,53 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 | **Chat** | Thread messages, streaming, attachments, choice buttons, approval cards, task cards, result cards; composer with queue; Stop |
 | **Computer** | Live desktop (noVNC canvas, view-only by default), **Take control** / **Give back**, terminal history of workspace commands, file browser of the workspace and `handoff` volume |
 | **Tasks** | Open and finished tasks; steps, activity, cost; Stop / Resume |
-| **Schedules** | Routines and watches; pause, edit, run now; last runs |
+| **Schedules** | Routines and watches; pause, edit, run now; last runs ([below](#schedules)) |
 | **Memory** | Notes by area with source quotes; edit, confirm, forget; archive; change journal |
 | **Skills** | Built-in and learned skills; revisions and diffs; enable / disable |
 | **Tools** | Registered tools by source (built-in, MCP, forged); proposals waiting for review ([F20](F20-tool-forge.md)) |
 | **Usage** | Spend by day, session and purpose; limits; every action with its receipt ([F22](F22-observability-and-cost.md)) |
 | **Settings** | Models and keys (write-only fields), channels and pairing, rules, quiet hours, approval level |
+
+### Schedules
+
+The design for the Schedules screen. Ideas from AbacusAI Bot (MIT, ideas only); the rules behind it are
+[F16](F16-scheduler-and-routines.md).
+
+- **One state per routine**, from one pure function over the routine and its runs (table-tested), first match
+  wins:
+
+  | State | When | Status line |
+  |-------|------|-------------|
+  | needs you | a run is waiting on an approval or a connection | "Needs you · {what it asks}" |
+  | running | a run is open | "Running · {elapsed}" |
+  | failed | the newest run failed and the routine is active | "Failed · {reason}" |
+  | paused | paused | "Paused · {by you / after 3 failures / nothing new for a while}" |
+  | ended | its end condition was met | "Ended · {date}" |
+  | once / webhook / on demand / scheduled | otherwise, by trigger | "Once on {date}", "Webhook · fired 2× today", "On demand", "Weekdays at 08:00" |
+
+  Each row has a coloured dot, but the status line always says the state too, and so does the link's
+  accessible name.
+- **Summary line** above the list: "{n} active · {n} fire today · {n} paused".
+- **Routine page:** a header with **Run now**, **Edit** and an on/off switch; three cards, **Next**, **Last**
+  (time and outcome) and **Trigger** (with the webhook URL and a copy button); the instruction, cut to six lines
+  with "Show all"; the declared reach; the projected monthly cost; then the runs.
+- **Runs:** newest first, with the outcome, time, the start of the report and the trigger. Opening one shows
+  its transcript in a side panel (full width on a phone), **read-only**: "a report, not a conversation".
+- **Schedule editor:** presets Hourly, Daily, Weekdays, Weekly, Once, On demand and Custom (a cron
+  expression), with a **"Next: Tue 08:00"** preview and the same plain-English label the list uses. An
+  expression that does not parse gets a field error naming what is wrong. Editing a routine whose cron is not a
+  preset opens on Custom, unchanged.
+- **"Run once now"** is ticked by default when you create a routine, so you see it work before its first fire.
+- **Change it by talking to it:** a small chat box on the routine page ("every morning at 9 instead", "stop").
+  Its turn can use only the `schedule.*` tools for that routine, and it goes through the same trust check as
+  the chat.
+- **Templates** to start from: morning brief, inbox triage, weekly review, page watch, bill reminder.
+- **One "needs you" list** in the shell for everything waiting on you (chat approvals, task check-ins, and
+  routine runs waiting on an approval), oldest first. An unattended run waiting on F11 must have somewhere to
+  show up.
+- **Edits made elsewhere:** if a routine changes while its edit form is open (from chat, or another tab),
+  fields you have not touched take the new value, fields you edited are kept, and the form says "Changed
+  elsewhere".
 
 ### Result cards
 
@@ -74,6 +115,9 @@ The Ink TUI stays as an optional terminal client. Its bootstrap is replaced by a
 - Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
 - Secrets typed in settings never come back from the API (only "configured: yes").
 - Every API route rejects requests without the owner key.
+- A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
+  run's transcript read-only.
+- A routine run waiting on an approval appears in the "needs you" list.
 
 ## Risks and open questions
 

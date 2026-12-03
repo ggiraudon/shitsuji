@@ -213,9 +213,18 @@ const fakeBrowser = (): BrowserCapability => ({
       scale: 2 / 3,
       frameHash: 'a'.repeat(64),
     }),
+    snapshot: unused,
+    read: unused,
+    find: unused,
+    back: unused,
     close: async () => undefined,
   }),
 });
+
+/** A browser method the registration tests never call. */
+async function unused(): Promise<never> {
+  throw new Error('not used by the registration tests');
+}
 
 describe('SandboxService (F08, S40)', () => {
   it('registers the file tools, and no exec, for a driver without exec', async () => {

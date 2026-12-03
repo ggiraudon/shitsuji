@@ -184,6 +184,11 @@ effects, receipts and the config's `tools.exec.enabled` are unchanged, so nothin
 from the old code; naming a driver this build does not have yet is a `SandboxUnavailable` error at
 startup, never a fallback to `host`.
 
+The host driver's children get a rebuilt environment, not the host's (F01, #24): composition reads
+`PATH` once, the only value taken from `process.env`, and passes it to the driver; `HOME` is the
+working folder and `LANG` is `C.UTF-8`. With no host `PATH`, a bare program name fails as
+`Program not found` while an absolute one still runs — nothing else leaks in.
+
 ### Safety claims are checked
 
 `egress.lanBlocked` and `egress.credentialSwap` are claims, and `core` tests them:

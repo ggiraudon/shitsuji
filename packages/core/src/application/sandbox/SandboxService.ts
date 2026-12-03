@@ -187,6 +187,7 @@ export class SandboxService {
             ...(this.deps.approvals && { approvals: this.deps.approvals }),
           })
         : []),
+
       ...(sandbox.browser && this.takeControl ? browserTakeoverTools(this.takeControl) : []),
       ...(sandbox.files && sandbox.desktop && this.deps.vision
         ? computerActTools(sandbox.files, sandbox.desktop, () => this.ownerControl)

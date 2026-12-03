@@ -89,6 +89,32 @@ See [14-plugin-architecture.md](14-plugin-architecture.md).
 | Z4 | **Catalogue format:** our own small JSON index (delegated to Claude); an importer for MCP registry entries can come later |
 | Z5 | **Timing:** after the browser (S62), as part of the sixth pass with F12 and F18 (delegated to Claude): M1 and M2 early, M3 with F18's MCP support |
 
+### A team of profiles (decided 2026-11-30)
+
+See [F24](features/F24-agent-profiles.md).
+
+| # | Decision |
+|---|----------|
+| T1 | **Level 1: a team working for you.** Profiles become team members with their own thread, routines and UI place, sharing one memory, trust model and computer. No household-style separate agents (level 2) |
+| T2 | **Each member chooses its models per purpose from any provider** (frontier API, low-cost API or self-hosted), so a job runs on the cheapest model that can do it |
+| T3 | **A lead** (the default profile) takes messages to no one in particular and hands work to members as F15 tasks |
+| T4 | **Your words stay the authority**: a handed-off task carries them; one member's text to another is data. The `trust` and `embed` purposes cannot be overridden by a profile |
+| T5 | **Spend per member** on the Usage screen, with an optional per-member monthly cap |
+
+### Sixth pass: web UI (proposed 2026-11-30)
+
+The owner asked to get a web UI going so Shitsuji can be used for real; these are Claude's proposals for
+[15-web-ui-pass-plan.md](15-web-ui-pass-plan.md), open to the owner's veto.
+
+| # | Decision |
+|---|----------|
+| U1 | **React + Vite + TypeScript** in `packages/web`; plain CSS with custom properties (light and dark), no UI framework; Markdown with raw HTML off |
+| U2 | **Served by `core`** as static files at `/` with an `index.html` fallback, on the API's port: one origin, no CORS |
+| U3 | **Owner key once**, exchanged for an HttpOnly, SameSite=Strict session cookie like the viewer's; `/api/*` and the events socket accept it besides the Bearer key; state-changing requests also need a matching `Origin` |
+| U4 | **One chat**: the owner's main thread, shared with Telegram; no chat list yet |
+| U5 | **Installable web app**: a manifest and icons, no API caching in a service worker, no push service. A native desktop shell (Tauri preferred over Electron) is later |
+| U6 | **The desktop is a Computer tab of the app**, the viewer's noVNC client and relay inside React, dockable beside the chat on wide screens; `/desktop` redirects to it once it works (owner's request, 2026-11-30) |
+
 Still open: D2 for the web UI, D3–D5, M2, M4, P3–P5.
 
 ## Architecture

@@ -131,6 +131,9 @@ selectors (`workspace.*`, `mcp:gmail:*`). Exclude wins. An unknown selector sele
 | `SystemInfoTool` | `system.status`: Shitsuji's own health, not the host's |
 | `WebSearchTool` | `web.search` behind a `SearchProvider` port (SearXNG container, Brave, Tavily…); `web.fetch` for readable page text; both `untrustedOutput` |
 
+`workspace.exec` runs with a rebuilt environment, never the host's: composition supplies `PATH` and the
+sandbox fixes `HOME` and `LANG` ([F08](F08-workspace-sandbox.md)).
+
 ## Acceptance criteria
 
 - Every built-in tool has a zod schema, an effect and a target.

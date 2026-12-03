@@ -65,6 +65,7 @@ export async function runScenario(scenario: Scenario, options: RunOptions): Prom
             new HostSandboxDriver({
               workspaceDir: workspaceDirOf(config),
               readDirs: [path.join(dataDir, 'handoff')],
+              childPath: process.env.PATH ?? '',
               exec: {
                 enabled: scenario.exec ?? false,
                 maxTimeoutSeconds: config.tools.exec.maxTimeoutSeconds,

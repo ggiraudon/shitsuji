@@ -129,13 +129,13 @@ describe('Compactor (S23)', () => {
 
     const result = await compactor.compactIfNeeded(session, turn, transcript, 30);
 
-    expect(result).toEqual({ summary: 'SUMMARY TEXT', count: 2 });
+    expect(result).toEqual({ summary: 'SUMMARY TEXT', lastMessageId: transcript[1]!.id });
     const prompt = (model.requests[0]!.messages[0]!.parts[0] as { text: string }).text;
     expect(prompt).toContain('An old request.');
     expect(prompt).toContain('An old answer.');
     expect(prompt).not.toContain('The open request');
     expect((await repos.sessions.get(session.id))!.summary).toBe('SUMMARY TEXT');
-    expect((await repos.sessions.get(session.id))!.summaryCount).toBe(2);
+    expect((await repos.sessions.get(session.id))!.summaryMessageId).toBe(transcript[1]!.id);
     // The transcript itself is untouched.
     expect(await repos.messages.listBySession(session.id)).toHaveLength(3);
   });
@@ -145,11 +145,11 @@ describe('Compactor (S23)', () => {
     const oldTurn = newId<TurnId>();
     const openTurn = newId<TurnId>();
     await append(repos, session, 'user', 'Already covered.', oldTurn);
-    await append(repos, session, 'assistant', 'Also covered.', oldTurn);
+    const covered = await append(repos, session, 'assistant', 'Also covered.', oldTurn);
     await append(repos, session, 'user', 'Newly old message. '.repeat(20), oldTurn);
-    await append(repos, session, 'assistant', 'Newly old answer.', oldTurn);
+    const newestOld = await append(repos, session, 'assistant', 'Newly old answer.', oldTurn);
     await append(repos, session, 'user', 'The open request.', openTurn);
-    await repos.sessions.setSummary(session.id, 'The earlier summary.', 2);
+    await repos.sessions.setSummary(session.id, 'The earlier summary.', covered.id);
 
     const model = new ScriptedProvider([{ content: 'UPDATED SUMMARY' }]);
     const compactor = new Compactor({
@@ -174,7 +174,7 @@ describe('Compactor (S23)', () => {
 
     const result = await compactor.compactIfNeeded(stored, turn, transcript, 30);
 
-    expect(result).toEqual({ summary: 'UPDATED SUMMARY', count: 4 });
+    expect(result).toEqual({ summary: 'UPDATED SUMMARY', lastMessageId: newestOld.id });
     const prompt = (model.requests[0]!.messages[0]!.parts[0] as { text: string }).text;
     expect(prompt).toContain('The earlier summary.');
     expect(prompt).toContain('Newly old message.');
@@ -287,7 +287,7 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
     });
 
     // 13 messages, limit 8: the newest 4 or so stay, cut at the start of an exchange.
-    expect(result).toEqual({ summary: 'SUMMARY', count: 10 });
+    expect(result).toEqual({ summary: 'SUMMARY', lastMessageId: transcript[9]!.id });
     const prompt = (model.requests[0]!.messages[0]!.parts[0] as { text: string }).text;
     expect(prompt).toContain('Question 0.');
     expect(prompt).toContain('Answer 4.');
@@ -318,14 +318,11 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
       createdAt: clock.now(),
     });
 
-    const first = await compactor.compactIfNeeded(
-      session,
-      turn,
-      await repos.messages.listBySession(session.id),
-      30,
-    );
+    const firstTranscript = await repos.messages.listBySession(session.id);
+    const first = await compactor.compactIfNeeded(session, turn, firstTranscript, 30);
     expect(model.requests).toHaveLength(1);
-    expect(first).toEqual({ summary: 'S1', count: 2 });
+    expect(first).toEqual({ summary: 'S1', lastMessageId: firstTranscript[1]!.id });
+    expect((await repos.sessions.get(session.id))!.summaryMessageId).toBe(firstTranscript[1]!.id);
     // A second step of the same turn does not summarize again.
     const again = await compactor.compactIfNeeded(
       (await repos.sessions.get(session.id))!,
@@ -344,17 +341,70 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
       source: 'user',
       createdAt: clock.now(),
     });
+    const secondTranscript = await repos.messages.listBySession(session.id);
     const second = await compactor.compactIfNeeded(
       (await repos.sessions.get(session.id))!,
       next,
-      await repos.messages.listBySession(session.id),
+      secondTranscript,
       30,
     );
     expect(model.requests).toHaveLength(2);
     const prompt = (model.requests[1]!.messages[0]!.parts[0] as { text: string }).text;
     expect(prompt).toContain('S1');
     expect(prompt).toContain('Old 1');
-    expect(second?.count).toBe(4);
+    expect(second?.lastMessageId).toBe(secondTranscript[3]!.id);
+    expect((await repos.sessions.get(session.id))!.summaryMessageId).toBe(secondTranscript[3]!.id);
+  });
+
+  it('rebuilds from the start when the watermarked message is gone (#23)', async () => {
+    const { repos, session } = await seed();
+    const oldTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'First old question. '.repeat(10), oldTurn);
+    const watermarked = await append(repos, session, 'assistant', 'First old answer.', oldTurn);
+    await append(repos, session, 'user', 'Second old question. '.repeat(10), oldTurn);
+    await append(repos, session, 'assistant', 'Second old answer.', oldTurn);
+    const openTurn = newId<TurnId>();
+    await append(repos, session, 'user', 'The open request.', openTurn);
+    const model = new ScriptedProvider([{ content: 'S1' }, { content: 'S2' }]);
+    const transcript = await repos.messages.listBySession(session.id);
+    const turn = Turn.create({
+      id: openTurn,
+      sessionId: session.id,
+      source: 'user',
+      createdAt: clock.now(),
+    });
+
+    // One exchange per round: the summary covers the first question and answer.
+    const first = await compactorWith(repos, model, { maxInputChars: 300 }).compactIfNeeded(
+      session,
+      turn,
+      transcript,
+      30,
+    );
+    expect(first?.lastMessageId).toBe(watermarked.id);
+
+    // Simulate the watermarked message disappearing from storage. A count would still skip two
+    // messages; the id cannot be resolved, so nothing is trusted and the summary is rebuilt.
+    const withoutWatermark = transcript.filter((m) => m.id !== watermarked.id);
+    const nextTurn = Turn.create({
+      id: newId<TurnId>(),
+      sessionId: session.id,
+      source: 'user',
+      createdAt: clock.now(),
+    });
+    const second = await compactorWith(repos, model, { maxInputChars: 5_000 }).compactIfNeeded(
+      (await repos.sessions.get(session.id))!,
+      nextTurn,
+      withoutWatermark,
+      30,
+    );
+
+    expect(second?.lastMessageId).toBeDefined();
+    expect(second?.lastMessageId).not.toBe(watermarked.id);
+    const prompt = (model.requests[1]!.messages[0]!.parts[0] as { text: string }).text;
+    expect(prompt).toContain('S1');
+    expect(prompt).toContain('First old question.');
+    expect(prompt).toContain('Second old question.');
   });
 
   it('keeps the watermark when its one round fails (#153)', async () => {
@@ -383,7 +433,7 @@ describe('Compactor: budgets and chunks (review fixes)', () => {
 
     expect(result).toBeUndefined();
     expect(model.requests).toHaveLength(1);
-    expect((await repos.sessions.get(session.id))!.summaryCount ?? 0).toBe(0);
+    expect((await repos.sessions.get(session.id))!.summaryMessageId).toBeUndefined();
   });
 });
 
@@ -505,7 +555,7 @@ describe('Compactor: a reasoning model that answers nothing (#150)', () => {
     });
     expect(await compactor.compactIfNeeded(session, nextTurn, transcript, 30)).toEqual({
       summary: 'A summary from the next turn.',
-      count: 2,
+      lastMessageId: transcript[1]!.id,
     });
     expect(model.requests).toHaveLength(2);
   });
@@ -575,9 +625,9 @@ describe('ContextBuilder: the compaction summary replaces older messages (S23)',
     });
     const oldTurn = newId<TurnId>();
     await append(repos, session, 'user', 'Covered question.', oldTurn);
-    await append(repos, session, 'assistant', 'Covered answer.', oldTurn);
+    const covered = await append(repos, session, 'assistant', 'Covered answer.', oldTurn);
     await append(repos, session, 'user', 'The open request.', turn.id);
-    await repos.sessions.setSummary(session.id, 'They talked about something old.', 2);
+    await repos.sessions.setSummary(session.id, 'They talked about something old.', covered.id);
 
     const saved = (await repos.sessions.get(session.id))!;
     const builder = new ContextBuilder({
@@ -657,8 +707,9 @@ describe('compaction end to end (F04 criterion 5)', () => {
 
     const session = (await repos.sessions.get(open.sessionId))!;
     expect(session.summary).toBe('SUMMARY TEXT');
-    expect(session.summaryCount).toBe(2);
-    expect(await repos.messages.listBySession(open.sessionId)).toHaveLength(4);
+    const stored = await repos.messages.listBySession(open.sessionId);
+    expect(session.summaryMessageId).toBe(stored[1]!.id);
+    expect(stored).toHaveLength(4);
   });
 });
 
@@ -728,15 +779,15 @@ describe('Compactor: a desktop-like history (#153)', () => {
       turnEvents: repos.turnEvents,
     });
     const turn = turnOf(session, openTurn);
+    const transcript = await repos.messages.listBySession(session.id);
 
-    const first = await compactor.compactIfNeeded(
-      session,
-      turn,
-      await repos.messages.listBySession(session.id),
-      { contextWindow: 20_000, maxMessages: 40 },
-    );
+    const first = await compactor.compactIfNeeded(session, turn, transcript, {
+      contextWindow: 20_000,
+      maxMessages: 40,
+    });
     expect(model.requests).toHaveLength(1);
-    expect(first?.count).toBeLessThan(41);
+    // The open request is the last message, so the watermark stays before it.
+    expect(transcript.findIndex((m) => m.id === first?.lastMessageId)).toBeLessThan(40);
     const prompt = (model.requests[0]!.messages[0]!.parts[0] as { text: string }).text;
     expect(prompt).toContain('Observation: snapshot s0 of Calc, superseded');
     expect(prompt).not.toContain('TREE');

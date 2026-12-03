@@ -1,7 +1,7 @@
 import type { ContentPart, ImageAttachment, Message } from '../../domain/model/Message.js';
 import { textOf, toolCallsOf } from '../../domain/model/Message.js';
 import type { OwnerId, SessionId } from '../../domain/model/ids.js';
-import type { Session } from '../../domain/model/Session.js';
+import { coveredCount, type Session } from '../../domain/model/Session.js';
 import type { Turn } from '../../domain/model/Turn.js';
 import type {
   AgentRenderContext,
@@ -183,7 +183,7 @@ export class ContextBuilder {
 
     // Compaction may cover more of the transcript before this call is built; the open request stays.
     let summary = sessionNow.summary;
-    let summaryCount = sessionNow.summaryCount ?? 0;
+    let summaryMessageId = sessionNow.summaryMessageId;
     // Both limits count: without a known window, the message limit alone would otherwise drop older
     // messages from the context without anything summarising them.
     if (this.deps.compactor && (this.deps.contextWindow || this.deps.historyLimit)) {
@@ -199,10 +199,10 @@ export class ContextBuilder {
       );
       if (compacted) {
         summary = compacted.summary;
-        summaryCount = compacted.count;
+        summaryMessageId = compacted.lastMessageId;
       }
     }
-    const covered = Math.min(summaryCount, stored.length);
+    const covered = coveredCount(stored, summaryMessageId);
     const sources = windowMessages(stored.slice(covered), this.deps.historyLimit, turn.id);
     const lastAssistant = latestWithRole(sources, 'assistant');
     const lastUser = latestWithRole(sources, 'user');
@@ -213,7 +213,7 @@ export class ContextBuilder {
       ...(lastUser && { lastUserMessage: textOf(lastUser) }),
       ...(owner && { owner }),
       ...(soul && { soul }),
-      ...(summary && covered > 0 && { summary, summaryCount: covered }),
+      ...(summary && covered > 0 && { summary, summaryMessageId }),
     };
 
     const injectables = [...this.deps.injectables()].sort(
