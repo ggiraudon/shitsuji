@@ -237,9 +237,12 @@ vision run next to the text-only one.
 
 1. `inspectTarget(ref)` reads the element's role and label, and for a click or Enter the **form it would
    submit** (method and action URL), from the element's own properties, not by parsing the page.
-2. Rules: a link to a same-site GET page → `read`; a form with `method=GET` (a search) → `read`; a cookie-banner
-   choice → `read`; a `POST` form, a button whose label matches purchase / send / delete / confirm / publish,
-   or an unknown target → `external`; a payment field context → `payment`.
+2. Rules, in this order: a payment field context → `payment`; a `POST` form → `external`; a label matching
+   purchase / send / delete / remove / confirm / publish / subscribe / unsubscribe / book / reserve / submit →
+   `external` (even on a GET form or a same-site link); a cookie-banner choice → `read` only when it is not a
+   POST submit and carries no committing label; a `method=GET` form (a search) → `read`; a same-site link →
+   `read`; a link to another site or an unknown target → `external`. The consent wrapper many checkouts put
+   around "Place order" therefore cannot downgrade it.
 3. `external` goes to the trust judge ([F11](F11-trust-and-approvals.md)) with a short description of the
    target ("button 'Place order', submits POST to shop.example/order"), never the page text.
 
