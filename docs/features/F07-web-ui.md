@@ -68,6 +68,9 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   does not stop another port of the same host, so a foreign `Origin` is refused with 403.
 - **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
   scheme and host is refused with 403 before any route runs, cookie or not.
+- **Transcript pages.** `GET /api/sessions/:id/messages?limit=…&before=<message id>` returns the
+  newest `limit` messages, oldest first; `before` returns only the messages older than that id, so the
+  chat can load earlier ones as the owner scrolls up.
 - **The app shell (S63).** One bar lists **Chat** (`/`), **Computer** (`/computer`) and **Usage**
   (`/usage`); each is a real address, so Back and bookmarks work, and the sign-out sits in the bar.
   Under 640 px the bar becomes a fixed bottom tab bar. Computer and Usage are placeholders until S67;

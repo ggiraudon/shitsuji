@@ -130,12 +130,18 @@ describe('HTTP API', () => {
     const history = (await (
       await app.request('/api/sessions/main/messages', { headers: auth })
     ).json()) as {
-      messages: { author: string; text: string }[];
+      messages: { id: string; author: string; text: string }[];
     };
     expect(history.messages.map((m) => `${m.author}:${m.text}`)).toEqual([
       'owner:Hello',
       'assistant:Hi there.',
     ]);
+    const older = (await (
+      await app.request(`/api/sessions/main/messages?limit=1&before=${history.messages[1]!.id}`, {
+        headers: auth,
+      })
+    ).json()) as { messages: { author: string; text: string }[] };
+    expect(older.messages.map((m) => `${m.author}:${m.text}`)).toEqual(['owner:Hello']);
   });
 
   it('rejects an invalid body', async () => {

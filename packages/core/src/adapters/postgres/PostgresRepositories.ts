@@ -460,6 +460,16 @@ export class PostgresRepositories implements Repositories {
     },
     listBySession: async (sessionId, query = {}, tx) => {
       let q = this.ex(tx).selectFrom('messages').selectAll().where('session_id', '=', sessionId);
+      if (query.before !== undefined) {
+        const before = query.before;
+        q = q.where('seq', '<', (eb) =>
+          eb
+            .selectFrom('messages')
+            .select('seq')
+            .where('id', '=', before)
+            .where('session_id', '=', sessionId),
+        );
+      }
       if (query.limit !== undefined) {
         q = q.orderBy('seq', 'desc').limit(query.limit);
         return (await q.execute()).reverse().map(toMessage);
