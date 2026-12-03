@@ -25,6 +25,8 @@ import type { Repositories, TurnEvent } from '../../ports/Repositories.js';
 import type { DesktopControlViewer } from '../../ports/DesktopControl.js';
 import type { ViewerCredentials } from '../../ports/SandboxDriver.js';
 import { registerViewer, type ViewerStreams } from './desktopViewer.js';
+import { sameOrigin } from './ownerAuth.js';
+import { createWebAuth, PUBLIC_API_PATHS, registerWebApp } from './webApp.js';
 import {
   LIVE_EVENT_TYPES,
   approvalDecisionBody,
@@ -72,6 +74,17 @@ export interface ApiDeps {
   receive?: (message: InboundMessage) => Promise<InboundResult>;
   /** Checks the owner key (decision Q3). */
   verifyKey: (key: string | undefined) => boolean;
+  /**
+   * Where the built web app (S63) is served from; unset or missing files answer 404, so a source
+   * run without `packages/web/dist` still starts. The composition resolves the default.
+   */
+  webRoot?: string;
+  /** True when the API is served over TLS, so the session cookie carries Secure. */
+  cookieSecure?: boolean;
+  /** Tests shorten the web session lifetime; production keeps one hour. */
+  sessionCookieTtlMs?: number;
+  /** Tests skip the refused-key delay; production keeps the short bound. */
+  signInDelayMs?: number;
   /** The desktop viewer (S51); absent when the active driver has no desktop. */
   viewer?: {
     /** Reads the view-only password from sandboxd, behind its token. */
@@ -97,14 +110,37 @@ const activityQuery = z.object({
 });
 
 /**
- * The HTTP API (Hono): REST for reads and commands, one WebSocket for live events. Every route except
- * /api/health needs `Authorization: Bearer <owner key>`. Browsers and Node's WebSocket client cannot
- * send that header on a WebSocket, so a client first gets a single-use ticket over REST.
+ * The HTTP API (Hono): REST for reads and commands, one WebSocket for live events, and the built
+ * web app at `/` (S63). Every route except `/api/health`, sign-in, sign-out and session needs the
+ * owner key: either `Authorization: Bearer <key>` or the session cookie the browser got from
+ * `/api/sign-in`. Requests that change state also need a matching `Origin` when they carry one.
  */
 export function createApi(deps: ApiDeps): Hono {
   const app = new Hono();
   const tickets = new Map<string, number>(); // ticket -> expiry
   const upgradeWebSocket = deps.webSocket?.(app);
+  const auth = createWebAuth({
+    verifyKey: deps.verifyKey,
+    ownerId: deps.ownerId,
+    clock: deps.clock,
+    log: deps.log,
+    cookieSecure: deps.cookieSecure ?? false,
+    ...(deps.sessionCookieTtlMs !== undefined && { cookieTtlMs: deps.sessionCookieTtlMs }),
+    ...(deps.signInDelayMs !== undefined && { signInDelayMs: deps.signInDelayMs }),
+  });
+
+  // A browser sends Origin on every state-changing request. A foreign one never reaches a route,
+  // whatever the credential: the cookie is not a licence to change state from another site (U3).
+  app.use('*', async (c, next) => {
+    const method = c.req.method;
+    if (
+      (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') &&
+      !sameOrigin(c)
+    ) {
+      return c.json({ error: 'Cross-origin request refused.' }, 403);
+    }
+    return next();
+  });
 
   if (deps.viewer) {
     registerViewer(app, {
@@ -124,11 +160,14 @@ export function createApi(deps: ApiDeps): Hono {
 
   app.get('/api/health', (c) => c.json({ status: 'ok' }));
 
+  // Public: the SPA needs these before it holds any credential (U3, S63).
+  app.post('/api/sign-in', (c) => auth.signIn(c));
+  app.post('/api/sign-out', (c) => auth.signOut(c));
+  app.get('/api/session', (c) => auth.session(c));
+
   app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/health' || c.req.path === '/api/events') return next();
-    const header = c.req.header('authorization');
-    const key = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
-    if (!deps.verifyKey(key)) return c.json({ error: 'Missing or wrong owner key' }, 401);
+    if (PUBLIC_API_PATHS.has(c.req.path) || c.req.path === '/api/events') return next();
+    if (!auth.authorized(c)) return c.json({ error: 'Missing or wrong owner key' }, 401);
     return next();
   });
 
@@ -315,12 +354,26 @@ export function createApi(deps: ApiDeps): Hono {
     app.get(
       '/api/events',
       async (c, next) => {
+        // A signed-in browser opens the socket with its session cookie; a client that keeps no
+        // cookies still gets a single-use ticket over REST. Either credential is enough (S63).
         const ticket = c.req.query('ticket');
-        const expiry = ticket ? tickets.get(ticket) : undefined;
-        if (!ticket || !expiry || expiry < deps.clock.now().getTime()) {
-          return c.json({ error: 'Missing, used or expired ticket' }, 401);
+        const now = deps.clock.now().getTime();
+        if (ticket) {
+          const expiry = tickets.get(ticket);
+          if (expiry && expiry >= now) {
+            tickets.delete(ticket); // single use
+            return next();
+          }
         }
-        tickets.delete(ticket); // single use
+        if (!auth.sessionOf(c)) {
+          return c.json({ error: 'Missing, used or expired ticket or session' }, 401);
+        }
+        // The cookie is ambient, unlike the single-use ticket: SameSite=Strict still lets a page on
+        // another port of the same host open this socket, so the Origin must match like
+        // /desktop/stream (S63).
+        if (!sameOrigin(c)) {
+          return c.json({ error: 'Cross-origin request refused' }, 403);
+        }
         return next();
       },
       upgradeWebSocket(() => {
@@ -343,6 +396,10 @@ export function createApi(deps: ApiDeps): Hono {
       }),
     );
   }
+
+  // Last, so it only sees what no API or viewer route matched (S63). Without a root nothing is
+  // served and `/` answers 404, which keeps a source run without a built web app working.
+  if (deps.webRoot) registerWebApp(app, deps.webRoot);
 
   async function resolveSession(id: string | undefined): Promise<SessionId | undefined> {
     if (id && id !== 'main') return asId<SessionId>(id);

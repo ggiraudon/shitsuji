@@ -24,5 +24,12 @@ export default tseslint.config(
       'no-console': 'off',
     },
   },
+  {
+    // The web UI runs in the browser, not in Node.
+    files: ['packages/web/**/*.{ts,tsx}'],
+    languageOptions: {
+      globals: { ...globals.browser },
+    },
+  },
   prettier,
 );
