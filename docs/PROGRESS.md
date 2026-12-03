@@ -310,7 +310,14 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       no-cookie refusal was already covered by the S51/S63 tests, and a web-session test is added.
       The Docker viewer check is written in `viewer.int.test.ts` (guarded by Docker availability)
       but was not run here.)*
-- [ ] **S68** Phone and install
+- [x] **S68** Phone and install
+      *(At 360 px the shell keeps a 16 px gutter and the bottom tab bar with no sideways scroll: long
+      words wrap, code scrolls in its block, the usage tables wrap, and the content pane scrolls above
+      the bar. Light and dark follow the system. A standalone web app manifest with 192/512 and
+      maskable icons plus an Apple touch icon is linked from the shell, so Edge and Chrome on Windows
+      offer Install and Android offers Add to home screen; no service worker is registered (U5), so
+      nothing caches the API. A browser check at 360×740 covered Chat, Usage and Computer in both
+      schemes, and a component test validates the manifest and its icons.)*
 - [ ] **S69** Live use
 
 ## Acceptance criteria by feature
