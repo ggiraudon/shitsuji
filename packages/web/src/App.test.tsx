@@ -1,16 +1,43 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MessageDto } from '@shitsuji/shared';
 import { App } from './App';
+import { FakeSocket } from './test/fakeSocket';
 
-/** A minimal fetch response: the client reads only `ok` and `status`. */
+/** A minimal fetch response when the client reads only `ok` and `status`. */
 function response(status: number): Response {
   return { ok: status >= 200 && status < 300, status } as Response;
 }
 
-function mockFetch(): ReturnType<typeof vi.fn> {
-  const fetchMock = vi.fn();
+function jsonResponse(body: unknown, status = 200): Response {
+  return { ...response(status), json: async () => body } as Response;
+}
+
+interface ApiOptions {
+  /** Whether the initial session probe says the cookie is live. */
+  session?: boolean;
+  signIn?: number;
+  signOut?: number;
+  messages?: MessageDto[];
+}
+
+/** Routes the few API calls the signed-in and signed-out screens make. */
+function serve(options: ApiOptions = {}): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === '/api/session') return jsonResponse({ signedIn: options.session ?? false });
+    if (url === '/api/sign-in') return response(options.signIn ?? 200);
+    if (url === '/api/sign-out') return response(options.signOut ?? 200);
+    if (url.startsWith('/api/sessions/main/messages')) {
+      return jsonResponse({
+        sessionId: options.session ? 'session-1' : null,
+        messages: options.messages ?? [],
+      });
+    }
+    return jsonResponse({});
+  });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -26,34 +53,43 @@ function renderApp(entries: string[] = ['/']) {
 
 async function signIn(key = 'the-owner-key') {
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText('Owner key'), key);
+  await user.type(await screen.findByLabelText('Owner key'), key);
   await user.click(screen.getByRole('button', { name: 'Sign in' }));
   return user;
 }
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe('sign in', () => {
-  it('shows an error and keeps the form for a wrong key', async () => {
-    const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(401));
+  it('shows the form when the session probe says the browser is signed out', async () => {
+    serve();
     renderApp();
 
-    const user = userEvent.setup();
-    await user.type(screen.getByLabelText('Owner key'), 'not-the-key');
-    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Owner key')).toBeInTheDocument();
+  });
+
+  it('shows an error and keeps the form for a wrong key', async () => {
+    const fetchMock = serve({ signIn: 401 });
+    renderApp();
+
+    await signIn('not-the-key');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/not accepted/i);
     expect(screen.getByLabelText('Owner key')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Chat' })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('sends the key as JSON and reaches the app shell', async () => {
-    const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(204));
+    const fetchMock = serve({ signIn: 204 });
     renderApp();
 
     await signIn();
@@ -76,26 +112,32 @@ describe('sign in', () => {
     const pending = new Promise<Response>((resolve) => {
       settle = resolve;
     });
-    const fetchMock = mockFetch();
-    fetchMock.mockReturnValueOnce(pending);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/session') return jsonResponse({ signedIn: false });
+      if (url === '/api/sign-in') return pending;
+      if (url.startsWith('/api/sessions/main/messages')) {
+        return jsonResponse({ sessionId: 'session-1', messages: [] });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
     renderApp();
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText('Owner key'), 'the-owner-key');
+    await user.type(await screen.findByLabelText('Owner key'), 'the-owner-key');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled();
-    settle(response(204));
+    await act(async () => settle(response(204)));
     expect(await screen.findByRole('heading', { name: 'Chat' })).toBeInTheDocument();
   });
 
   it('signs out from the shell and returns to the form', async () => {
-    const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(204));
+    const fetchMock = serve({ signIn: 204, signOut: 204 });
     renderApp();
     const user = await signIn();
 
-    fetchMock.mockResolvedValueOnce(response(204));
     await user.click(await screen.findByRole('button', { name: 'Sign out' }));
 
     expect(await screen.findByLabelText('Owner key')).toBeInTheDocument();
@@ -106,10 +148,19 @@ describe('sign in', () => {
   });
 });
 
+describe('the session', () => {
+  it('keeps the owner signed in across a reload', async () => {
+    serve({ session: true, messages: [] });
+    renderApp();
+
+    expect(await screen.findByRole('heading', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Owner key')).not.toBeInTheDocument();
+  });
+});
+
 describe('app shell', () => {
   it('opens the Chat, Computer and Usage tabs at their own addresses', async () => {
-    const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(204));
+    serve({ signIn: 204 });
     renderApp();
     const user = await signIn();
     await screen.findByRole('heading', { name: 'Chat' });
@@ -126,8 +177,7 @@ describe('app shell', () => {
   });
 
   it('keeps a bookmarked tab through sign-in', async () => {
-    const fetchMock = mockFetch();
-    fetchMock.mockResolvedValueOnce(response(204));
+    serve({ signIn: 204 });
     renderApp(['/usage']);
 
     await signIn();

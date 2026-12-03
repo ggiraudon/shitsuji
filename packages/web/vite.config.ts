@@ -7,6 +7,8 @@ const coreOrigin = 'http://127.0.0.1:3001';
 /** Rewrite the dev server's Origin so core's same-origin check accepts state-changing requests. */
 function pointOriginAtCore(proxy: Parameters<NonNullable<ProxyOptions['configure']>>[0]): void {
   proxy.on('proxyReq', (request) => request.setHeader('origin', coreOrigin));
+  // The events socket upgrades on its own event; without this it carries the dev server's origin.
+  proxy.on('proxyReqWs', (request) => request.setHeader('origin', coreOrigin));
 }
 
 export default defineConfig({

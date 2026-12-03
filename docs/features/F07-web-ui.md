@@ -78,6 +78,21 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 - **Development.** `pnpm --filter @shitsuji/web dev` runs Vite with a proxy for `/api`, `/api/events`
   and `/desktop` to a local `core`, so the dev server and the built app use the same routes.
 
+### Chat (S64)
+
+- **One thread (U4).** The chat is the owner's main session, shared with Telegram. It loads the newest
+  50 messages and pages older ones with `before` when the reader scrolls to the top.
+- **Streaming and steering.** Replies appear as the model writes them (`turn.text_delta`), and a status
+  line names the running tool in plain words ("Reading the page…"). The composer never blocks: Enter
+  sends, and while a turn runs a message steers it instead of starting another. **Stop** calls the same
+  cancel route the TUI uses.
+- **Reconnects.** A dropped socket retries with a growing delay. On reconnection, and when the tab
+  becomes visible again, the page refetches the transcript and checks the open turn, so a reply that
+  finished during the drop is not lost.
+- **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
+  in a new tab without opener access.
+- **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
+
 ### Screens
 
 | Screen | Content |
