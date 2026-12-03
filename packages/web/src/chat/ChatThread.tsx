@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MessageDto } from '@shitsuji/shared';
+import { fileUrl } from '../api/files';
+import { FileReferences } from './FilePreview';
 import { Markdown } from './Markdown';
 
 interface ChatThreadProps {
@@ -22,7 +24,20 @@ function Bubble({ message }: { message: MessageDto }) {
     <article className={`message ${message.author === 'owner' ? 'from-owner' : 'from-assistant'}`}>
       <p className="message-author">{authorName(message.author)}</p>
       <div className="message-text">
+        {message.images?.length ? (
+          <div className="message-images">
+            {message.images.map((image) => (
+              <img
+                key={image.ref}
+                className="message-image"
+                src={fileUrl(image.ref)}
+                alt={image.name ?? 'Attached image'}
+              />
+            ))}
+          </div>
+        ) : null}
         <Markdown text={message.text} />
+        <FileReferences text={message.text} />
       </div>
     </article>
   );
@@ -46,7 +61,10 @@ export function ChatThread({
   const heightRef = useRef<number | null>(null);
 
   const visible = messages.filter(
-    (message) => !message.withdrawn && message.role !== 'tool' && message.text.trim() !== '',
+    (message) =>
+      !message.withdrawn &&
+      message.role !== 'tool' &&
+      (message.text.trim() !== '' || Boolean(message.images?.length)),
   );
 
   useEffect(() => {

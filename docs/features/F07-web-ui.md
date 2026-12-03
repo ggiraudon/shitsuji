@@ -91,6 +91,15 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   finished during the drop is not lost.
 - **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
   in a new tab without opener access.
+- **Files and images (S66).** The composer attaches with a button, drag and drop, or paste. Images
+  (PNG, JPEG, WebP or GIF, at most 5 MB) are written under the session's `sessions/<id>/images/` and
+  sent to the model as image parts; the transcript stores only the reference. Other files (at most
+  25 MB each and 50 MB per message) go to the workspace `handoff` folder and the message names the
+  path the agent should read. The browser checks the limits first and core checks them again.
+- **File previews (S66).** A reply can name a workspace file as a Markdown link or an inline code
+  path; the chat shows a chip that opens an image, text or PDF preview, or downloads it with the
+  original name and content type. Generated HTML is fetched as plain text and rendered only in a
+  sandboxed `srcdoc` iframe with a no-network CSP: never a blob URL, never a same-origin document.
 - **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
 
 ### Screens

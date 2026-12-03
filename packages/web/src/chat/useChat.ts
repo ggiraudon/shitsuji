@@ -29,8 +29,8 @@ export interface ChatController {
   hasOlder: boolean;
   error: string | null;
   stopping: boolean;
-  /** Sends a message, steering a running turn; false when it was not accepted. */
-  send(text: string): Promise<boolean>;
+  /** Sends a message and its files, steering a running turn; false when not accepted. */
+  send(text: string, files?: readonly File[]): Promise<boolean>;
   stop(): Promise<void>;
   loadOlder(): Promise<void>;
   /** Reloads the history after a failed first load. */
@@ -281,9 +281,9 @@ export function useChat(): ChatController {
     }
   }
 
-  async function send(text: string): Promise<boolean> {
+  async function send(text: string, files: readonly File[] = []): Promise<boolean> {
     const content = text.trim();
-    if (!content) return false;
+    if (!content && files.length === 0) return false;
 
     setError(null);
     setStatus('Sending…');
@@ -300,7 +300,7 @@ export function useChat(): ChatController {
     replaceMessages([...messagesRef.current, optimistic]);
 
     try {
-      const result = await sendMessage(content);
+      const result = await sendMessage(content, files);
       if (!mountedRef.current) return true;
       sessionRef.current = result.sessionId;
       runningRef.current = result.turnId;

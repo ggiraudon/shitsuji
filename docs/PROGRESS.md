@@ -284,7 +284,16 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       session cookie is checked on load so a reload stays signed in. Component tests use a fake socket
       for streaming, Stop, steering, reconnect/resync and older pages.)*
 - [ ] **S65** Approvals and activity
-- [ ] **S66** Files and images
+- [x] **S66** Files and images
+      *(The composer attaches with a button, drag and drop, or paste. Images are written under the
+      session's images folder, sent as image parts and stored only by reference; other files land in
+      the workspace `handoff` folder and the message names where. The browser and core both enforce
+      the size and type limits. Replies that name a workspace file show preview chips for images,
+      text and PDF, and every file downloads with its own name and type; generated HTML is served as
+      plain text and opened only in a sandboxed `srcdoc` iframe with a no-network CSP. Component
+      tests cover attach, drop, paste, the multipart image message, previews and the sandbox; API
+      tests cover the image part, handoff storage, previews, downloads and the HTML rule, and an
+      Agent test sends a recorded image-part fixture to the vision model. No live model call.)*
 - [ ] **S67** Computer and usage
 - [ ] **S68** Phone and install
 - [ ] **S69** Live use
