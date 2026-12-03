@@ -15,7 +15,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/shared/package.json packages/shared/
 COPY packages/sandbox-protocol/package.json packages/sandbox-protocol/
 COPY packages/web/package.json packages/web/
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter @shitsuji/core... --filter @shitsuji/web...
 
 # packages/shared is a git submodule (shitsuji-shared): clone with --recurse-submodules.
 COPY packages/shared packages/shared
