@@ -84,6 +84,22 @@ describe('the events socket accepts the session cookie (S63)', () => {
     await expect(open(api.url, undefined, { cookie })).resolves.toBeUndefined();
   });
 
+  it('opens with the cookie and the page’s own Origin', async () => {
+    const api = await serve();
+    const cookie = await signIn(api.url);
+    const origin = new URL(api.url).origin;
+    await expect(open(api.url, undefined, { cookie, origin })).resolves.toBeUndefined();
+  });
+
+  it('refuses the cookie from another site, even on the same host', async () => {
+    const api = await serve();
+    const cookie = await signIn(api.url);
+    // SameSite=Strict does not stop another port of this host, so an Origin is checked too.
+    await expect(upgradeStatus(api.url, { cookie, origin: 'http://127.0.0.1:5173' })).resolves.toBe(
+      403,
+    );
+  });
+
   it('still opens with a single-use ticket and no cookie', async () => {
     const api = await serve();
     const response = await fetch(`${api.url}/api/events/ticket`, {

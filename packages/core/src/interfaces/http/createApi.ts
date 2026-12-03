@@ -368,6 +368,12 @@ export function createApi(deps: ApiDeps): Hono {
         if (!auth.sessionOf(c)) {
           return c.json({ error: 'Missing, used or expired ticket or session' }, 401);
         }
+        // The cookie is ambient, unlike the single-use ticket: SameSite=Strict still lets a page on
+        // another port of the same host open this socket, so the Origin must match like
+        // /desktop/stream (S63).
+        if (!sameOrigin(c)) {
+          return c.json({ error: 'Cross-origin request refused' }, 403);
+        }
         return next();
       },
       upgradeWebSocket(() => {

@@ -63,7 +63,9 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
 - **API auth.** `/api/*` accepts either `Authorization: Bearer <owner key>` or the session cookie;
   `/api/health`, `/api/sign-in`, `/api/sign-out` and `/api/session` are public. `/api/events` accepts
   the cookie as well as the 30-second single-use ticket, so the socket can open straight from the
-  signed-in page; a missing or foreign credential is 401 and the upgrade is closed.
+  signed-in page; a missing or foreign credential is 401 and the upgrade is closed. When the cookie
+  authorizes the socket, its `Origin` must match the server, as on `/desktop/stream`: `SameSite=Strict`
+  does not stop another port of the same host, so a foreign `Origin` is refused with 403.
 - **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
   scheme and host is refused with 403 before any route runs, cookie or not.
 - **The app shell (S63).** One bar lists **Chat** (`/`), **Computer** (`/computer`) and **Usage**
