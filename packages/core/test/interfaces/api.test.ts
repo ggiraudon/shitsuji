@@ -294,12 +294,16 @@ describe('HTTP API', () => {
       expect(pdf.headers.get('content-disposition')).toContain('attachment');
       expect(pdf.headers.get('content-disposition')).toContain('filename="summary.pdf"');
       expect(await pdf.text()).toBe('%PDF-1.4');
+      // The PDF exception: Chrome's viewer needs its own document, so no sandbox policy here.
+      expect(pdf.headers.get('content-security-policy')).toBeNull();
 
       const text = await app.request('/api/files?path=reports/notes.txt', {
         headers: { authorization: 'Bearer secret' },
       });
       expect(text.headers.get('content-type')).toBe('text/plain; charset=utf-8');
       expect(text.headers.get('content-disposition')).toContain('inline');
+      expect(text.headers.get('content-security-policy')).toContain('sandbox');
+      expect(text.headers.get('content-security-policy')).toContain("default-src 'none'");
 
       const missing = await app.request('/api/files?path=reports/missing.txt', {
         headers: { authorization: 'Bearer secret' },
@@ -334,6 +338,7 @@ describe('HTTP API', () => {
       expect(res.status).toBe(200);
       expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
       expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toContain('sandbox');
       expect(await res.text()).toBe(html);
     } finally {
       removeTempDir(base);
@@ -606,3 +611,38 @@ it('lists open approvals and answers one, twice at most (S36)', async () => {
     ).status,
   ).toBe(400);
 });
+
+  it('refuses a file for a session that does not exist before writing it', async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-session-'));
+    try {
+      const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [
+        path.join(base, 'handoff'),
+      ]);
+      const handoff = new HandoffStore(path.join(base, 'handoff'));
+      const { app } = await setup({
+        files: {
+          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+          writeBytes: async (p, content) =>
+            workspace.writeBytes(await workspace.resolve(p), content),
+        },
+        handoff,
+        attachmentPath: async (hostPath) => hostPath,
+      });
+      const form = new FormData();
+      form.set('content', 'Read this.');
+      form.set('sessionId', 'no-such-session');
+      form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }));
+
+      const res = await app.request('/api/messages', {
+        method: 'POST',
+        headers: { authorization: 'Bearer secret' },
+        body: form,
+      });
+
+      expect(res.status).toBe(404);
+      expect(await fs.readdir(path.join(base, 'handoff')).catch(() => [])).toEqual([]);
+    } finally {
+      removeTempDir(base);
+    }
+  });

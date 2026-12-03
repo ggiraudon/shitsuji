@@ -196,6 +196,13 @@ export function createApi(deps: ApiDeps): Hono {
     if ('error' in parsed) return c.json({ error: parsed.error }, parsed.status);
 
     let sessionId = await resolveSession(parsed.sessionId);
+    // A body session id is an id, not a path fragment: it must name a session before a file can be
+    // written under it (S66). 'main' resolves to the existing main chat.
+    if (parsed.sessionId && parsed.sessionId !== 'main' && sessionId) {
+      if (!(await deps.repos.sessions.get(sessionId))) {
+        return c.json({ error: 'No such session' }, 404);
+      }
+    }
     // Images need the session's images folder before the message starts it. A fresh install has no
     // main chat yet, so create it here rather than losing the files when the intake creates it later.
     if (parsed.files.length > 0 && !sessionId) sessionId = await deps.agent.startSession();
@@ -297,6 +304,12 @@ export function createApi(deps: ApiDeps): Hono {
         'Content-Disposition': contentDisposition(name, download),
         'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
+        // Defence in depth if a type is ever served inline by mistake. PDF is the exception:
+        // Chrome's built-in viewer needs its own document and does not render under `sandbox`.
+        ...(presentation.mediaType !== 'application/pdf' && {
+          'Content-Security-Policy':
+            "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+        }),
       },
     });
   });
