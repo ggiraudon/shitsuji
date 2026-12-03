@@ -42,6 +42,7 @@ import { SandboxTokenFile } from '../adapters/sandbox/shitsuji/SandboxTokenFile.
 import { ShitsujiSandboxDriver } from '../adapters/sandbox/shitsuji/ShitsujiSandboxDriver.js';
 import { NodeOutboundFiles } from '../adapters/files/NodeOutboundFiles.js';
 import { ConfinedOutboundFileGuard } from '../adapters/files/ConfinedOutboundFileGuard.js';
+import { HandoffStore } from '../adapters/files/HandoffStore.js';
 import { StartupRecovery } from '../application/StartupRecovery.js';
 import type { JobQueue } from '../ports/JobQueue.js';
 import type { Logger } from '../ports/Logger.js';
@@ -521,6 +522,13 @@ export async function createShitsuji(
               approvals,
               verifyKey,
               cookieSecure: Boolean(config.api.tls),
+              files: {
+                stat: (path) => sandbox.statFile(path),
+                readBytes: (path) => sandbox.readBytes(path),
+                writeBytes: (path, content) => sandbox.writeBytes(path, content),
+              },
+              handoff: new HandoffStore(path.join(config.paths.dataDir, 'handoff')),
+              attachmentPath: (hostPath) => sandbox.attachmentPath(hostPath),
               ...(webRoot && { webRoot }),
               ...(viewerStream && {
                 viewer: {

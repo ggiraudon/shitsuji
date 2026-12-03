@@ -294,6 +294,23 @@ export class SandboxService {
     return files.readBytes(await files.resolveRead(path));
   }
 
+  /** A workspace-relative file's size and kind, for the file API's previews and downloads (S66). */
+  async statFile(path: string): Promise<{ size: number; isFile: boolean } | undefined> {
+    const files = this.opened?.sandbox.files;
+    if (!files) throw new SandboxUnavailable('The sandbox is not open.');
+    return files.stat(await files.resolveRead(path));
+  }
+
+  /**
+   * Writes an uploaded image into the workspace (S66). The path is relative, as stored in the image
+   * part's `ref`; everything goes through the sandbox's files port, never core's own disk.
+   */
+  async writeBytes(path: string, content: Uint8Array): Promise<void> {
+    const files = this.opened?.sandbox.files;
+    if (!files) throw new SandboxUnavailable('The sandbox is not open.');
+    await files.writeBytes(await files.resolve(path), content);
+  }
+
   /** Driver health, then the egress claim again (S42); a broken claim throws `SandboxUnavailable`. */
   async health(): Promise<DriverHealth> {
     const health = await this.deps.driver.health();

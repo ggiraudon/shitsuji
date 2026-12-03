@@ -1,4 +1,5 @@
 import type { SessionId, TurnId } from '../domain/model/ids.js';
+import type { ImageAttachment } from '../domain/model/Message.js';
 
 /** A channel's id, e.g. "webhook", "telegram", "web". It is also the prefix of a reply channel. */
 export type ChannelId = string;
@@ -193,6 +194,11 @@ export interface InboundMessage {
   sessionId?: SessionId;
   /** Files saved in the handoff folder; the gateway tells the turn where they are. */
   attachments?: InboundAttachment[];
+  /**
+   * Images saved under the workspace, sent to the model as image parts next to the text (S66). The
+   * gateway passes them through to the intake untouched.
+   */
+  images?: ImageAttachment[];
   /** A press on a card's button; `data` is the channel's opaque payload (S37). */
   callback?: {
     /** The channel's id for the press, when it has one. */
