@@ -818,31 +818,58 @@ describe('desktop Calc end to end (S56)', () => {
       );
 
       // The Tip of the Day dialog appears once; close it if it is there.
-      try {
-        const tip = await findOne('Tip', { name: 'OK' }, (node) => node.name === 'OK');
-        await desktop.actOnElement(
-          { snapshot: tip.tree.snapshot, ref: tip.ref, action: 'click' },
-          signal,
-        );
-      } catch {
-        // A later run may not show it.
-      }
+      const closeTip = async (timeoutMs: number): Promise<boolean> => {
+        try {
+          const tip = await findOne('Tip', { name: 'OK' }, (node) => node.name === 'OK', timeoutMs);
+          await desktop.actOnElement(
+            { snapshot: tip.tree.snapshot, ref: tip.ref, action: 'click' },
+            signal,
+          );
+          return true;
+        } catch {
+          return false; // A later run may not show it.
+        }
+      };
+      await closeTip(30_000);
+
+      /** True once the cell reads back `value`. */
+      const cellShows = async (cell: string, value: string): Promise<boolean> => {
+        try {
+          const tree = await desktop.find({ window: 'Calc', name: cell }, signal);
+          lastTree = tree;
+          return tree.nodes.some((node) => node.name === cell && node.value === value);
+        } catch {
+          return false;
+        }
+      };
 
       for (const [cell, value] of [
         ['A1', '42'],
         ['B1', '7'],
       ] as const) {
-        // The frame re-lays out after the Tip dialog closes, so a cell ref can go stale between the
-        // find and the click; take the cell again rather than fail (#170).
-        await retryOnStale(async () => {
-          const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
-          await desktop.actOnElement(
-            { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
-            signal,
-          );
-        });
-        await desktop.act({ kind: 'type', text: value }, signal);
-        await desktop.act({ kind: 'key', key: 'Return' }, signal);
+        // Typing can be lost when the Tip of the Day dialog opens after the check above and takes
+        // the keys: CI saved ",7,éçü" with A1 empty (#170). Read each cell back, and on a miss
+        // close the dialog if it is there and type the value again.
+        for (let attempt = 1; ; attempt++) {
+          // The frame re-lays out after the Tip dialog closes, so a cell ref can go stale between
+          // the find and the click; take the cell again rather than fail (#170).
+          await retryOnStale(async () => {
+            const target = await findOne('Calc', { name: cell }, (node) => node.name === cell);
+            await desktop.actOnElement(
+              { snapshot: target.tree.snapshot, ref: target.ref, action: 'click' },
+              signal,
+            );
+          });
+          await desktop.act({ kind: 'type', text: value }, signal);
+          await desktop.act({ kind: 'key', key: 'Return' }, signal);
+          try {
+            await waitFor(() => cellShows(cell, value), `${value} in ${cell}`, 10_000, evidence);
+            break;
+          } catch (error) {
+            if (attempt >= 3) throw error;
+            await closeTip(2_000);
+          }
+        }
       }
 
       // Accented text cannot go through xdotool; it is pasted, and the clipboard must come back.
