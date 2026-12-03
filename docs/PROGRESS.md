@@ -284,13 +284,29 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       public `/api/session` tells the SPA. `/api/*` and `/api/events` accept the cookie as well as
       the Bearer key or ticket, and a state-changing request with a foreign `Origin` is 403. The app
       shell has Chat (`/`), Computer (`/computer`) and Usage (`/usage`) tabs, a bottom bar under
-      640 px, and the last two are placeholders until S67; the sign-out sits in the bar. The web
-      package itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in
-      page and tab routes are covered by component tests.)*
+      640 px, and the last two are filled by S67; the sign-out sits in the bar. The web package
+      itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in page
+      and tab routes are covered by component tests.)*
 - [ ] **S64** Chat
 - [ ] **S65** Approvals and activity
 - [ ] **S66** Files and images
-- [ ] **S67** Computer and usage
+- [x] **S67** Computer and usage
+      *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the
+      S51 relay by default; **Take control** and **Give back** call the existing `/desktop/take`,
+      `/desktop/give-back` and `/desktop/credentials` routes with the S63 session cookie, which the
+      relay now accepts (the standalone viewer keeps its own cookie). The strip names the mode and
+      the agent's reason; keyboard and pointer input is enabled only in owner mode; the stream
+      closes while the tab or dock is hidden. At 1280 px and up a toggle docks the desktop beside
+      the chat and remembers the choice in localStorage for that device. A takeover request from
+      the chat reports through `useComputerActions()` and opens `/computer?take=1`; the S64 chat
+      card renders the **Open Computer** button. `/desktop` with the web session redirects to
+      `/computer`. Usage shows this month's spend by UTC day and purpose from `/api/usage` and
+      recent tool receipts from `/api/activity`; `/api/usage` does not report the configured
+      monthly limit yet, so it is not invented. Component tests cover watch-only by default,
+      Take control and Give back, the dock and its persistence, the redirect and Usage; the relay's
+      no-cookie refusal was already covered by the S51/S63 tests, and a web-session test is added.
+      The Docker viewer check is written in `viewer.int.test.ts` (guarded by Docker availability)
+      but was not run here.)*
 - [ ] **S68** Phone and install
 - [ ] **S69** Live use
 
@@ -358,6 +374,8 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 
 - [ ] Chat, Stop, approvals and task cards work and stay in sync with Telegram.
 - [ ] Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
+      *(S67 wires Take control in the Computer tab and covers the mode switch in component tests; the
+      live click-and-type check moves to S69.)*
 - [ ] Secrets typed in settings never come back from the API (only "configured: yes").
 - [ ] Every API route rejects requests without the owner key.
 - [ ] A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
