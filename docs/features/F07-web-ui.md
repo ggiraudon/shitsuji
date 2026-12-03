@@ -68,6 +68,15 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   does not stop another port of the same host, so a foreign `Origin` is refused with 403.
 - **Origin check.** Any POST, PUT, PATCH or DELETE that carries an `Origin` not matching the request's
   scheme and host is refused with 403 before any route runs, cookie or not.
+- **Browser policy (S64).** `index.html` and every client-route fallback carry
+  `Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; connect-src 'self';
+  style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`.
+  The built Vite assets, the events socket and the Computer tab's noVNC client (script, WebSocket,
+  canvas and inline styles) all come from this origin and stay inside it. S66's sandboxed `srcdoc`
+  preview will need `frame-src 'self'` added to this policy.
+- **Transcript pages.** `GET /api/sessions/:id/messages?limit=…&before=<message id>` returns the
+  newest `limit` messages, oldest first; `before` returns only the messages older than that id, so the
+  chat can load earlier ones as the owner scrolls up.
 - **The app shell (S63).** One bar lists **Chat** (`/`), **Computer** (`/computer`) and **Usage**
   (`/usage`); each is a real address, so Back and bookmarks work, and the sign-out sits in the bar.
   Under 640 px the bar becomes a fixed bottom tab bar. S67 fills Computer and Usage; a signed-in web
@@ -75,6 +84,23 @@ agent's desktop with **Take control**, memory and skills, schedules, settings an
   own viewer cookie (U6).
 - **Development.** `pnpm --filter @shitsuji/web dev` runs Vite with a proxy for `/api`, `/api/events`
   and `/desktop` to a local `core`, so the dev server and the built app use the same routes.
+
+### Chat (S64)
+
+- **One thread (U4).** The chat is the owner's main session, shared with Telegram. It loads the newest
+  50 messages and pages older ones with `before` when the reader scrolls to the top.
+- **Streaming and steering.** Replies appear as the model writes them (`turn.text_delta`), and a status
+  line names the running tool in plain words ("Reading the page…"). The composer never blocks: Enter
+  sends, and while a turn runs a message steers it instead of starting another. **Stop** calls the same
+  cancel route the TUI uses.
+- **Reconnects.** A dropped socket retries with a growing delay. On reconnection, and when the tab
+  becomes visible again, the page refetches the transcript and checks the open turn, so a reply that
+  finished during the drop is not lost.
+- **Rendering (U1).** Markdown with code blocks and links; raw HTML is never rendered, and links open
+  in a new tab without opener access. A reply may load an image only from this origin, `data:` or
+  `blob:`; a remote image is shown as a plain link with its alt text, so a prompt-injected reply
+  cannot report back just by being displayed.
+- **On load** the SPA asks the public `/api/session`, so a reload keeps the owner signed in.
 
 ### Screens
 

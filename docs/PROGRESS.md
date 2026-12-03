@@ -287,7 +287,14 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       640 px, and the last two are filled by S67; the sign-out sits in the bar. The web package
       itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in page
       and tab routes are covered by component tests.)*
-- [ ] **S64** Chat
+- [x] **S64** Chat
+      *(The owner's main chat, shared with Telegram: the newest messages load at the bottom and older
+      ones page in with `before` at the top, replies stream from `turn.text_delta`, and a plain-words
+      status line names the running tool. The composer never blocks; while a turn runs a message steers
+      it, and Stop calls the same cancel route as the TUI. A dropped socket retries and resyncs the open
+      turn and the transcript. Markdown renders with raw HTML off and links in a new tab (U1), and the
+      session cookie is checked on load so a reload stays signed in. Component tests use a fake socket
+      for streaming, Stop, steering, reconnect/resync and older pages.)*
 - [ ] **S65** Approvals and activity
 - [ ] **S66** Files and images
 - [x] **S67** Computer and usage

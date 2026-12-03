@@ -1,6 +1,20 @@
 /** The sign-in and sign-out endpoints of the owner's API. */
 export const SIGN_IN_PATH = '/api/sign-in';
 export const SIGN_OUT_PATH = '/api/sign-out';
+export const SESSION_PATH = '/api/session';
+
+/** The public session probe: whether the cookie is still live. */
+export interface SessionInfo {
+  signedIn: boolean;
+  expiresAt?: string;
+}
+
+/** Ask the server whether the current cookie still signs this browser in. */
+export async function getSession(): Promise<SessionInfo> {
+  const response = await fetch(SESSION_PATH, { credentials: 'same-origin' });
+  if (!response.ok) throw new Error(`Session check refused with HTTP ${response.status}`);
+  return (await response.json()) as SessionInfo;
+}
 
 /** A refused sign-in. The status is kept so the page can phrase the refusal. */
 export class SignInError extends Error {

@@ -12,6 +12,7 @@ import { SoulEditChanged, SoulNoPendingEdit } from '../../domain/model/Soul.js';
 import {
   asId,
   type ApprovalId,
+  type MessageId,
   type OwnerId,
   type SessionId,
   type TurnId,
@@ -246,7 +247,11 @@ export function createApi(deps: ApiDeps): Hono {
     const session = await deps.repos.sessions.get(sessionId);
     if (!session) return c.json({ error: 'Session not found' }, 404);
     const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 500);
-    const messages = await deps.repos.messages.listBySession(sessionId, { limit });
+    const before = c.req.query('before');
+    const messages = await deps.repos.messages.listBySession(sessionId, {
+      limit,
+      ...(before ? { before: asId<MessageId>(before) } : {}),
+    });
     return c.json({ sessionId, messages: messages.map(toMessageDto) });
   });
 

@@ -111,6 +111,8 @@ export interface TurnRepository {
 export interface MessageQuery {
   /** Only the most recent `limit` messages (still returned oldest first). */
   limit?: number;
+  /** Only the messages older than this one, which must belong to the same session. */
+  before?: MessageId;
 }
 
 /**

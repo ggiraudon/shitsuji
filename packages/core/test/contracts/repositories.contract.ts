@@ -8,6 +8,7 @@ import {
   asId,
   newId,
   type ApprovalId,
+  type MessageId,
   type OwnerId,
   type SessionId,
 } from '../../src/domain/model/ids.js';
@@ -105,6 +106,17 @@ export function describeRepositoryContract(name: string, create: () => Promise<R
       ]);
       const recent = await repos.messages.listBySession(session.id, { limit: 2 });
       expect(recent.map((m) => (m.parts[0] as { text: string }).text)).toEqual(['two', 'three']);
+      const older = await repos.messages.listBySession(session.id, {
+        limit: 1,
+        before: all[2]!.id,
+      });
+      expect(older.map((m) => (m.parts[0] as { text: string }).text)).toEqual(['two']);
+      expect(await repos.messages.listBySession(session.id, { before: all[0]!.id })).toHaveLength(
+        0,
+      );
+      expect(
+        await repos.messages.listBySession(session.id, { before: asId<MessageId>('missing') }),
+      ).toHaveLength(0);
       expect(all[0]).toMatchObject({
         role: 'user',
         author: 'owner',

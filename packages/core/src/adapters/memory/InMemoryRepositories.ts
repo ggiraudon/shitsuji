@@ -252,7 +252,11 @@ export class InMemoryRepositories implements Repositories {
       return n;
     },
     listBySession: async (sessionId, query: MessageQuery = {}) => {
-      const all = this.state.messages.filter((m) => m.sessionId === sessionId);
+      let all = this.state.messages.filter((m) => m.sessionId === sessionId);
+      if (query.before !== undefined) {
+        const index = all.findIndex((m) => m.id === query.before);
+        all = index < 0 ? [] : all.slice(0, index);
+      }
       const picked = query.limit === undefined ? all : all.slice(-query.limit);
       return picked.map(copy);
     },
