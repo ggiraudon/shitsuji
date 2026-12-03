@@ -683,6 +683,19 @@ export class PostgresRepositories implements Repositories {
         .executeTakeFirst();
       return Number(result.numUpdatedRows);
     },
+    claimLimitNotice: async (input) => {
+      const inserted = await this.ex()
+        .insertInto('budget_limit_notices')
+        .values({
+          owner_id: input.ownerId,
+          period_start: input.periodStart,
+          kind: input.kind,
+        })
+        .onConflict((c) => c.columns(['owner_id', 'period_start', 'kind']).doNothing())
+        .returning('owner_id')
+        .executeTakeFirst();
+      return inserted !== undefined;
+    },
   };
 
   readonly bindings: ChannelBindingStore = {

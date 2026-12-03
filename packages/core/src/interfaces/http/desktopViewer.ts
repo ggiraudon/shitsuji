@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -11,13 +10,18 @@ import type { Clock } from '../../ports/Clock.js';
 import type { DesktopControlViewer } from '../../ports/DesktopControl.js';
 import type { Logger } from '../../ports/Logger.js';
 import type { ViewerCredentials } from '../../ports/SandboxDriver.js';
+import {
+  clientAddressOf,
+  LoginThrottle,
+  sameOrigin,
+  SessionStore,
+  type OwnerSession,
+} from './ownerAuth.js';
 
 /** The cookie the viewer page uses; HttpOnly and SameSite=Strict, never the owner key itself. */
 export const VIEWER_COOKIE = 'shitsuji_viewer';
 /** How long a viewer sign-in lasts, in milliseconds: one hour. */
 export const VIEWER_COOKIE_TTL_MS = 60 * 60 * 1000;
-const LOGIN_WINDOW_MS = 5 * 60 * 1000;
-const LOGIN_MAX_FAILURES = 5;
 
 /** One upstream WebSocket: view-only or full-control (S55). */
 export interface ViewerStream {
@@ -61,11 +65,6 @@ export interface ViewerDeps {
   upgradeWebSocket?: UpgradeWebSocket;
 }
 
-interface ViewerSession {
-  ownerId: OwnerId;
-  expiresAt: number;
-}
-
 const SECURITY_HEADERS = {
   'content-security-policy':
     "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; " +
@@ -83,29 +82,11 @@ const SECURITY_HEADERS = {
  * network; the relay is a plain TCP client of the gateway.
  */
 export function registerViewer(app: Hono, deps: ViewerDeps): void {
-  const sessions = new Map<string, ViewerSession>();
-  const failures = new Map<string, { count: number; windowStart: number; warned: boolean }>();
+  const sessions = new SessionStore(deps.clock);
+  const throttle = new LoginThrottle(deps.clock);
   const ttlMs = deps.cookieTtlMs ?? VIEWER_COOKIE_TTL_MS;
   const vendorRoot = novncRoot();
-  const addressOf =
-    deps.clientAddress ??
-    ((c: Context) => {
-      const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)
-        ?.incoming;
-      return incoming?.socket?.remoteAddress ?? 'unknown';
-    });
-  const sameOrigin = (c: Context): boolean => {
-    const origin = c.req.header('origin');
-    if (!origin) return true;
-    // @hono/node-ws builds its upgrade URL against http://localhost, so the Host header is the
-    // only reliable own-origin for the stream; the socket tells us whether it is TLS.
-    const incoming = (c.env as { incoming?: { socket?: { encrypted?: boolean } } } | undefined)
-      ?.incoming;
-    const url = new URL(c.req.url);
-    const host = c.req.header('host') ?? url.host;
-    const scheme = incoming?.socket?.encrypted ? 'https' : url.protocol.replace(':', '');
-    return origin === `${scheme}://${host}`;
-  };
+  const addressOf = deps.clientAddress ?? clientAddressOf;
 
   // Every full-control stream this page opened; Give back closes them all at once (S55).
   const fullConnections = new Set<{
@@ -127,17 +108,8 @@ export function registerViewer(app: Hono, deps: ViewerDeps): void {
     if (mode === 'agent') closeFull();
   });
 
-  const sessionOf = (c: Context): ViewerSession | undefined => {
-    const token = getCookie(c, VIEWER_COOKIE);
-    if (!token) return undefined;
-    const session = sessions.get(token);
-    if (!session) return undefined;
-    if (session.ownerId !== deps.ownerId || session.expiresAt <= deps.clock.now().getTime()) {
-      sessions.delete(token);
-      return undefined;
-    }
-    return session;
-  };
+  const sessionOf = (c: Context): OwnerSession | undefined =>
+    sessions.get(getCookie(c, VIEWER_COOKIE), deps.ownerId);
 
   const requireSession = (c: Context) => {
     if (sessionOf(c)) return undefined;
@@ -151,39 +123,22 @@ export function registerViewer(app: Hono, deps: ViewerDeps): void {
 
   app.post('/desktop/login', async (c) => {
     if (!sameOrigin(c)) return c.text('Cross-origin request refused.', 403);
-    const now = deps.clock.now().getTime();
     const address = addressOf(c);
-    for (const [key, entry] of failures) {
-      if (now - entry.windowStart >= LOGIN_WINDOW_MS) failures.delete(key);
-    }
-    const failed = failures.get(address);
-    if (failed && failed.count >= LOGIN_MAX_FAILURES) {
-      if (!failed.warned) {
-        failed.warned = true;
-        deps.log.warn('Viewer sign-in throttled', { address });
-      }
-      const retryAfter = Math.max(
-        1,
-        Math.ceil((LOGIN_WINDOW_MS - (now - failed.windowStart)) / 1000),
-      );
+    const gate = throttle.status(address);
+    if (gate.blocked) {
+      if (gate.firstBlock) deps.log.warn('Viewer sign-in throttled', { address });
       return c.text('Too many attempts. Try again later.', 429, {
-        'retry-after': String(retryAfter),
+        'retry-after': String(gate.retryAfterSeconds),
       });
     }
     const body = await c.req.parseBody().catch(() => undefined);
     const key = typeof body?.key === 'string' ? body.key : undefined;
     if (!deps.verifyKey(key)) {
-      const next = failed ?? { count: 0, windowStart: now, warned: false };
-      next.count += 1;
-      failures.set(address, next);
+      throttle.fail(address);
       deps.log.warn('Viewer sign-in refused', { address });
       return c.html(loginPage('That key is not right.'), 401, SECURITY_HEADERS);
     }
-    for (const [token, session] of sessions) {
-      if (session.expiresAt <= now) sessions.delete(token);
-    }
-    const token = randomBytes(32).toString('base64url');
-    sessions.set(token, { ownerId: deps.ownerId, expiresAt: now + ttlMs });
+    const token = sessions.issue(deps.ownerId, ttlMs);
     setCookie(c, VIEWER_COOKIE, token, {
       httpOnly: true,
       sameSite: 'Strict',
@@ -196,8 +151,7 @@ export function registerViewer(app: Hono, deps: ViewerDeps): void {
 
   app.post('/desktop/logout', (c) => {
     if (!sameOrigin(c)) return c.text('Cross-origin request refused.', 403);
-    const token = getCookie(c, VIEWER_COOKIE);
-    if (token) sessions.delete(token);
+    sessions.clear(getCookie(c, VIEWER_COOKIE));
     deleteCookie(c, VIEWER_COOKIE, { path: '/desktop' });
     closeFull();
     return c.redirect('/desktop/login', 303);

@@ -93,6 +93,17 @@ USD so far. Keep going?" The question is stored as Shitsuji's reply, so the owne
 a `resume` turn that sees both the question and the answer. The check runs before a model call, so
 asking costs nothing, and a turn whose last call already produced the final answer is never paused.
 
+### Limit notices
+
+When the budget refuses background work, the owner should hear it once per limit per month, not once per
+refused request. `budget_limit_notices` (migration 0011) holds the claim: an atomic insert keyed by owner,
+month start and kind, so two cores cannot both send it. `BudgetStore.claimLimitNotice` returns true only to
+the first claimant, and `BudgetService.claimLimitNotice(reason)` claims for the current UTC month.
+
+Only the claim exists for now. Sending the notice on the owner's channel, and showing it in `/usage`, are the
+follow-ups on #28; `reserve` does not claim yet, so a refusal does not use up the month's notice before there
+is somewhere to deliver it.
+
 ### Activity log and receipts
 
 `ReceiptMiddleware` ([F05](F05-tool-system.md)) writes `tool_start` and `tool_end` to `turn_events`: tool
