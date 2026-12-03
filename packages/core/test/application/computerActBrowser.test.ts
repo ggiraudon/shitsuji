@@ -262,4 +262,31 @@ describe('computer.act in a Chromium window (#136)', () => {
     expect(actions).toEqual([]);
     expect(output.isError).toBe(true);
   });
+
+  it('judges a type with a newline as the Enter it becomes', async () => {
+    const trust = new FakeTrust({
+      verdict: 'ask',
+      basis: { kind: 'none' },
+      reason: 'computer.act needs the owner’s approval.',
+    });
+    const { tool, actions, ctx } = setup({ windows: [WINDOW], activeWindow: WINDOW, trust });
+
+    const output = await tool.run({ action: 'type', text: 'hello\n' }, ctx);
+
+    expect(trust.requests).toHaveLength(1);
+    expect(trust.requests[0]!.effect).toBe('external');
+    expect(actions).toEqual([]);
+    expect(output.isError).toBe(true);
+  });
+
+  it('keeps a type without a newline local', async () => {
+    const trust = new FakeTrust({ verdict: 'allow', basis: { kind: 'owner' } });
+    const { tool, actions, ctx } = setup({ windows: [WINDOW], activeWindow: WINDOW, trust });
+
+    const output = await tool.run({ action: 'type', text: 'hello' }, ctx);
+
+    expect(trust.requests).toHaveLength(0);
+    expect(actions).toEqual([{ kind: 'type', text: 'hello' }]);
+    expect(output.isError).toBeUndefined();
+  });
 });

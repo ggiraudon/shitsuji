@@ -424,6 +424,10 @@ function committingStep(args: ActingAction): BrowserStep | undefined {
   if (args.action === 'click' || args.action === 'double_click' || args.action === 'right_click') {
     return { kind: 'click' };
   }
+  if (args.action === 'type' && /[\r\n]/.test(args.text)) {
+    // xdotool types a newline as Return, which submits a focused form: judge it as that key (#136).
+    return { kind: 'press', key: 'Enter' };
+  }
   if (args.action !== 'key') return undefined;
   if (args.key === 'Return') return { kind: 'press', key: 'Enter' };
   if (args.key === 'space') return { kind: 'press', key: 'Space' };
