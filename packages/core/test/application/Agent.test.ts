@@ -341,6 +341,52 @@ describe('Agent', () => {
     expect(complete.mock.calls[1]![2]).toMatchObject({ needs: ['vision'] });
   });
 
+  it('sends an owner image part to the vision model from its stored reference (S66)', async () => {
+    const provider = new ScriptedProvider([{ content: 'It is a red square.' }]);
+    const models = new ModelRouter(
+      new Map([['test', provider]]),
+      { purposes: { chat: 'test/vision' }, fallbacks: {} },
+      new ModelCatalog([{ ref: 'test/vision', capabilities: new Set(['vision']) }]),
+      new NullLogger(),
+    );
+    const reads: string[] = [];
+    const { agent, llm, repos } = await setup([], {
+      provider,
+      models,
+      images: {
+        read: async (ref) => {
+          reads.push(ref);
+          return new TextEncoder().encode('PNG');
+        },
+      },
+      visionAvailable: true,
+    });
+    const ref = 'sessions/owner/images/photo.png';
+    const { sessionId } = await agent.send('What is in this picture?', {
+      images: [{ mediaType: 'image/png', ref, name: 'photo.png' }],
+    });
+
+    const stored = await repos.messages.listBySession(sessionId);
+    const owner = stored.find((message) => message.author === 'owner')!;
+    expect(owner.parts).toEqual([
+      { type: 'text', text: 'What is in this picture?' },
+      { type: 'image', mediaType: 'image/png', ref, name: 'photo.png' },
+    ]);
+    expect(JSON.stringify(owner)).not.toContain('base64');
+
+    const request = llm.requests[0]!.messages.find((message) => message.role === 'user')!;
+    const image = request.parts.find((part) => part.type === 'image')!;
+    expect(image).toMatchObject({
+      mediaType: 'image/png',
+      data: Buffer.from('PNG').toString('base64'),
+    });
+    expect(reads).toEqual([ref]);
+    expect(stored.find((message) => message.author === 'assistant')?.parts).toContainEqual({
+      type: 'text',
+      text: 'It is a red square.',
+    });
+  });
+
   it('records the turn as succeeded, with model and tool events', async () => {
     const { agent, repos } = await setup([calc('1+1'), { content: '2' }]);
     agent.registerTool(new MathEvaluateTool());

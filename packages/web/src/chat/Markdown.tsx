@@ -1,4 +1,11 @@
 import ReactMarkdown from 'react-markdown';
+import { fileNameOf, fileUrl, isFileReference } from '../api/files';
+
+/** A relative link to a file the agent made points at the authenticated file API (S66). */
+function localFileHref(href: string | undefined): string | undefined {
+  if (!href || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return undefined;
+  return isFileReference(fileNameOf(href)) ? fileUrl(href) : undefined;
+}
 
 /**
  * The URL an image may load from: same origin, `data:` or `blob:`. Anything else is a remote host
@@ -37,8 +44,8 @@ function safeLinkTarget(href: string | undefined): string | undefined {
 
 /**
  * Renders a reply as Markdown (U1): raw HTML is never turned into elements, links open in a new tab
- * with no opener access, and images load only from this site or `data:`/`blob:` URLs. A remote image
- * becomes a plain link instead, so a prompt-injected reply cannot report back by being displayed.
+ * with no opener access, images load only from this site or `data:`/`blob:` URLs, and a remote image
+ * becomes a plain link instead. A link to a workspace file goes through the file API (S66).
  */
 export function Markdown({ text }: { text: string }) {
   return (
@@ -48,7 +55,7 @@ export function Markdown({ text }: { text: string }) {
       urlTransform={(url) => url}
       components={{
         a: ({ href, children }) => {
-          const target = safeLinkTarget(href);
+          const target = localFileHref(href) ?? safeLinkTarget(href);
           return target ? (
             <a href={target} target="_blank" rel="noreferrer noopener">
               {children}

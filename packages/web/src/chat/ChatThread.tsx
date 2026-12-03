@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ApprovalDto, MessageDto } from '@shitsuji/shared';
+import { fileUrl } from '../api/files';
+import { FileReferences } from './FilePreview';
 import type { TakeoverRequest } from '../computer/TakeoverContext';
 import { ApprovalCard } from './ApprovalCard';
 import { Markdown } from './Markdown';
@@ -14,19 +16,19 @@ interface ChatThreadProps {
   hasOlder: boolean;
   loadingOlder: boolean;
   onLoadOlder: () => void;
-  approvals: ApprovalDto[];
-  decidingId: string | null;
-  approvalError: { id: string; message: string } | null;
-  onDecide: (id: string, decision: 'approve' | 'decline') => void;
-  steps: Record<string, ToolStep[]>;
-  liveSteps: ToolStep[];
-  takeover: TakeoverRequest | null;
-  onOpenComputer: () => void;
-  onDismissTakeover: () => void;
+  approvals?: ApprovalDto[];
+  decidingId?: string | null;
+  approvalError?: { id: string; message: string } | null;
+  onDecide?: (id: string, decision: 'approve' | 'decline') => void;
+  steps?: Record<string, ToolStep[]>;
+  liveSteps?: ToolStep[];
+  takeover?: TakeoverRequest | null;
+  onOpenComputer?: () => void;
+  onDismissTakeover?: () => void;
   /** Bumped by the "approvals need you" badge to bring the cards back into view. */
-  scrollRequest: number;
+  scrollRequest?: number;
   /** Whether the reader is at the bottom, so the chat can hide the badge while the cards show. */
-  onStickChange: (stuck: boolean) => void;
+  onStickChange?: (stuck: boolean) => void;
 }
 
 function authorName(author: MessageDto['author']): string {
@@ -39,7 +41,20 @@ function Bubble({ message, steps }: { message: MessageDto; steps?: ToolStep[] })
     <article className={`message ${message.author === 'owner' ? 'from-owner' : 'from-assistant'}`}>
       <p className="message-author">{authorName(message.author)}</p>
       <div className="message-text">
+        {message.images?.length ? (
+          <div className="message-images">
+            {message.images.map((image) => (
+              <img
+                key={image.ref}
+                className="message-image"
+                src={fileUrl(image.ref)}
+                alt={image.name ?? 'Attached image'}
+              />
+            ))}
+          </div>
+        ) : null}
         <Markdown text={message.text} />
+        <FileReferences text={message.text} />
       </div>
       {message.author === 'assistant' && steps && steps.length > 0 ? (
         <ToolSteps steps={steps} />
@@ -60,16 +75,16 @@ export function ChatThread({
   hasOlder,
   loadingOlder,
   onLoadOlder,
-  approvals,
-  decidingId,
-  approvalError,
-  onDecide,
-  steps,
-  liveSteps,
-  takeover,
-  onOpenComputer,
-  onDismissTakeover,
-  scrollRequest,
+  approvals = [],
+  decidingId = null,
+  approvalError = null,
+  onDecide = () => undefined,
+  steps = {},
+  liveSteps = [],
+  takeover = null,
+  onOpenComputer = () => undefined,
+  onDismissTakeover = () => undefined,
+  scrollRequest = 0,
   onStickChange,
 }: ChatThreadProps) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -77,7 +92,10 @@ export function ChatThread({
   const heightRef = useRef<number | null>(null);
 
   const visible = messages.filter(
-    (message) => !message.withdrawn && message.role !== 'tool' && message.text.trim() !== '',
+    (message) =>
+      !message.withdrawn &&
+      message.role !== 'tool' &&
+      (message.text.trim() !== '' || Boolean(message.images?.length)),
   );
 
   useEffect(() => {
@@ -100,7 +118,7 @@ export function ChatThread({
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
     stickRef.current = true;
-    onStickChange(true);
+    onStickChange?.(true);
   }, [scrollRequest, onStickChange]);
 
   function loadOlder(): void {
@@ -115,7 +133,7 @@ export function ChatThread({
     const stuck = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     if (stuck !== stickRef.current) {
       stickRef.current = stuck;
-      onStickChange(stuck);
+      onStickChange?.(stuck);
     }
     if (list.scrollTop < 40 && hasOlder && !loadingOlder) loadOlder();
   }
@@ -136,7 +154,7 @@ export function ChatThread({
         <Bubble
           key={message.id}
           message={message}
-          steps={message.turnId ? steps[message.turnId] : undefined}
+          steps={message.turnId ? (steps[message.turnId] ?? []) : []}
         />
       ))}
 

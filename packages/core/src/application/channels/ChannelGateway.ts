@@ -130,7 +130,7 @@ export class ChannelGateway {
       message.attachments,
       this.deps.attachmentPath,
     );
-    if (!text) return { kind: 'ignored', reason: 'empty message' };
+    if (!text && !message.images?.length) return { kind: 'ignored', reason: 'empty message' };
 
     if (!paired) {
       if (/^\/start(\s|$)/i.test(text)) return this.pair(message, text);
@@ -156,6 +156,7 @@ export class ChannelGateway {
       ...(binding?.sessionId && { sessionId: binding.sessionId }),
       channel: message.channel,
       replyChannel: `${message.channel}:${message.chatId}`,
+      ...(message.images?.length && { images: message.images }),
     });
     return { kind: 'turn', ...submitted };
   }

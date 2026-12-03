@@ -208,7 +208,8 @@ describe('web sign-in (W3, S63)', () => {
 describe('the served web app (W2, S63)', () => {
   const CSP =
     "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; " +
-    "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+    "style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; " +
+    "base-uri 'none'; object-src 'none'";
 
   it('serves index.html at / and for client routes, with a revalidating cache', async () => {
     const { app } = setup({ webRoot: await distFixture() });

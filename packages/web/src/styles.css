@@ -913,3 +913,84 @@ button.dock-toggle:hover:not(:disabled) {
     white-space: normal;
   }
 }
+
+.file-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.file-preview {
+  display: flex;
+  width: min(100%, 880px);
+  max-height: min(90vh, 760px);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-preview-header h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-header button {
+  width: auto;
+  margin-left: auto;
+}
+
+.file-preview-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  justify-content: center;
+  overflow: auto;
+}
+
+.file-preview-image {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+
+.file-preview-text {
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 9px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.file-preview-pdf,
+.file-preview-html {
+  width: 100%;
+  min-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.file-download {
+  align-self: flex-start;
+  color: var(--accent);
+}

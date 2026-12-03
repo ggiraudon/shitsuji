@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+﻿import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +23,10 @@ import {
 import { Approval } from '../../src/domain/model/Approval.js';
 import type { InboundMessage, InboundResult } from '../../src/ports/ChannelAdapter.js';
 import type { Tool } from '../../src/ports/Tool.js';
-import { createApi, toActivityReceipt } from '../../src/interfaces/http/createApi.js';
+import { createApi, toActivityReceipt, type ApiDeps } from '../../src/interfaces/http/createApi.js';
+import { WorkspaceRoot } from '../../src/adapters/sandbox/host/WorkspaceRoot.js';
+import { HandoffStore } from '../../src/adapters/files/HandoffStore.js';
+import { removeTempDir } from '../tempDir.js';
 import {
   routerFor,
   ScriptedProvider,
@@ -38,6 +41,9 @@ async function setup(
     replies?: ScriptedReply[];
     tools?: Tool[];
     receive?: (message: InboundMessage) => Promise<InboundResult>;
+    files?: ApiDeps['files'];
+    handoff?: ApiDeps['handoff'];
+    attachmentPath?: ApiDeps['attachmentPath'];
   } = {},
 ) {
   const services = testServices();
@@ -92,6 +98,9 @@ async function setup(
     pairing,
     approvals,
     ...(options.receive && { receive: options.receive }),
+    ...(options.files && { files: options.files }),
+    ...(options.handoff && { handoff: options.handoff }),
+    ...(options.attachmentPath && { attachmentPath: options.attachmentPath }),
     verifyKey: (k) => k === 'secret',
   });
   return { app, agent, soul, repos, approvals };
@@ -142,6 +151,198 @@ describe('HTTP API', () => {
       })
     ).json()) as { messages: { author: string; text: string }[] };
     expect(older.messages.map((m) => `${m.author}:${m.text}`)).toEqual(['owner:Hello']);
+  });
+
+  it('turns an uploaded image into an image part and keeps the bytes out of the transcript', async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-image-'));
+    try {
+      const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [
+        path.join(base, 'handoff'),
+      ]);
+      const { app, agent, repos } = await setup({
+        files: {
+          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+          writeBytes: async (p, content) =>
+            workspace.writeBytes(await workspace.resolve(p), content),
+        },
+        handoff: new HandoffStore(path.join(base, 'handoff')),
+      });
+      const pixel = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+      const form = new FormData();
+      form.set('content', 'What is in this picture?');
+      form.append('files', new File([pixel], 'photo.png', { type: 'image/png' }));
+      const res = await app.request('/api/messages', {
+        method: 'POST',
+        headers: { authorization: 'Bearer secret' },
+        body: form,
+      });
+      expect(res.status).toBe(202);
+      const { sessionId } = (await res.json()) as { sessionId: SessionId };
+      await agent.idle();
+
+      const owner = (await repos.messages.listBySession(sessionId, { limit: 10 })).find(
+        (message) => message.author === 'owner',
+      )!;
+      const image = owner.parts.find((part) => part.type === 'image');
+      expect(image).toMatchObject({ type: 'image', mediaType: 'image/png', name: 'photo.png' });
+      expect(image && 'data' in image ? image.data : undefined).toBeUndefined();
+      const ref = image && 'ref' in image ? image.ref! : '';
+      expect(ref).toMatch(/^sessions\/.+\/images\/[0-9a-f]+-photo\.png$/);
+      expect([...(await fs.readFile(path.join(base, 'workspace', ref)))]).toEqual([...pixel]);
+    } finally {
+      removeTempDir(base);
+    }
+  });
+
+  it('stores a non-image attachment in handoff and tells the model where it landed', async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-file-'));
+    try {
+      const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [
+        path.join(base, 'handoff'),
+      ]);
+      const handoff = new HandoffStore(path.join(base, 'handoff'));
+      const { app, agent, repos } = await setup({
+        files: {
+          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+          writeBytes: async (p, content) =>
+            workspace.writeBytes(await workspace.resolve(p), content),
+        },
+        handoff,
+        attachmentPath: async (hostPath) => hostPath,
+      });
+      const form = new FormData();
+      form.set('content', 'Read the invoice for me.');
+      form.append('files', new File(['total 42'], 'invoice.txt', { type: 'text/plain' }));
+      const res = await app.request('/api/messages', {
+        method: 'POST',
+        headers: { authorization: 'Bearer secret' },
+        body: form,
+      });
+      expect(res.status).toBe(202);
+      const { sessionId } = (await res.json()) as { sessionId: SessionId };
+      await agent.idle();
+
+      const owner = (await repos.messages.listBySession(sessionId, { limit: 10 })).find(
+        (message) => message.author === 'owner',
+      )!;
+      expect(owner.parts.some((part) => part.type === 'image')).toBe(false);
+      expect(owner.parts).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining('invoice.txt'),
+      });
+      expect(owner.parts).toContainEqual({
+        type: 'text',
+        text: expect.stringContaining(path.join(base, 'handoff')),
+      });
+      expect(await fs.readFile(path.join(base, 'handoff', 'invoice.txt'), 'utf8')).toBe('total 42');
+    } finally {
+      removeTempDir(base);
+    }
+  });
+
+  it('refuses an oversized image before writing anything', async () => {
+    const write = vi.fn(async () => undefined);
+    const { app } = await setup({
+      files: {
+        stat: async () => undefined,
+        readBytes: async () => new Uint8Array(),
+        writeBytes: write,
+      },
+      handoff: { save: async (name) => ({ name, path: name, size: 0 }) },
+    });
+    const form = new FormData();
+    form.append(
+      'files',
+      new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'huge.png', { type: 'image/png' }),
+    );
+    const res = await app.request('/api/messages', {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret' },
+      body: form,
+    });
+    expect(res.status).toBe(413);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('serves workspace previews and downloads with the right name and type', async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-preview-'));
+    try {
+      const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [
+        path.join(base, 'handoff'),
+      ]);
+      await workspace.write(await workspace.resolve('reports/summary.pdf'), '%PDF-1.4', {
+        append: false,
+      });
+      await workspace.write(await workspace.resolve('reports/notes.txt'), 'hello', {
+        append: false,
+      });
+      const { app } = await setup({
+        files: {
+          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+          writeBytes: async (p, content) =>
+            workspace.writeBytes(await workspace.resolve(p), content),
+        },
+      });
+      const pdf = await app.request('/api/files?path=reports/summary.pdf&download=1', {
+        headers: { authorization: 'Bearer secret' },
+      });
+      expect(pdf.status).toBe(200);
+      expect(pdf.headers.get('content-type')).toBe('application/pdf');
+      expect(pdf.headers.get('content-disposition')).toContain('attachment');
+      expect(pdf.headers.get('content-disposition')).toContain('filename="summary.pdf"');
+      expect(await pdf.text()).toBe('%PDF-1.4');
+      // The PDF exception: Chrome's viewer needs its own document, so no sandbox policy here.
+      expect(pdf.headers.get('content-security-policy')).toBeNull();
+
+      const text = await app.request('/api/files?path=reports/notes.txt', {
+        headers: { authorization: 'Bearer secret' },
+      });
+      expect(text.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+      expect(text.headers.get('content-disposition')).toContain('inline');
+      expect(text.headers.get('content-security-policy')).toContain('sandbox');
+      expect(text.headers.get('content-security-policy')).toContain("default-src 'none'");
+
+      const missing = await app.request('/api/files?path=reports/missing.txt', {
+        headers: { authorization: 'Bearer secret' },
+      });
+      expect(missing.status).toBe(404);
+      const escape = await app.request('/api/files?path=../secret.txt', {
+        headers: { authorization: 'Bearer secret' },
+      });
+      expect(escape.status).toBe(400);
+    } finally {
+      removeTempDir(base);
+    }
+  });
+
+  it('never serves generated HTML as a same-origin document', async () => {
+    const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-html-'));
+    try {
+      const workspace = new WorkspaceRoot(path.join(base, 'workspace'));
+      const html = '<!doctype html><h1>Report</h1><script>alert(1)</script>';
+      await workspace.write(await workspace.resolve('report.html'), html, { append: false });
+      const { app } = await setup({
+        files: {
+          stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+          readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+          writeBytes: async (p, content) =>
+            workspace.writeBytes(await workspace.resolve(p), content),
+        },
+      });
+      const res = await app.request('/api/files?path=report.html', {
+        headers: { authorization: 'Bearer secret' },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toContain('sandbox');
+      expect(await res.text()).toBe(html);
+    } finally {
+      removeTempDir(base);
+    }
   });
 
   it('rejects an invalid body', async () => {
@@ -409,6 +610,38 @@ it('lists open approvals and answers one, twice at most (S36)', async () => {
       })
     ).status,
   ).toBe(400);
+});
+
+it('refuses a file for a session that does not exist before writing it', async () => {
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), 'shitsuji-api-session-'));
+  try {
+    const workspace = new WorkspaceRoot(path.join(base, 'workspace'), [path.join(base, 'handoff')]);
+    const handoff = new HandoffStore(path.join(base, 'handoff'));
+    const { app } = await setup({
+      files: {
+        stat: async (p) => workspace.stat(await workspace.resolveRead(p)),
+        readBytes: async (p) => workspace.readBytes(await workspace.resolveRead(p)),
+        writeBytes: async (p, content) => workspace.writeBytes(await workspace.resolve(p), content),
+      },
+      handoff,
+      attachmentPath: async (hostPath) => hostPath,
+    });
+    const form = new FormData();
+    form.set('content', 'Read this.');
+    form.set('sessionId', 'no-such-session');
+    form.append('files', new File(['x'], 'note.txt', { type: 'text/plain' }));
+
+    const res = await app.request('/api/messages', {
+      method: 'POST',
+      headers: { authorization: 'Bearer secret' },
+      body: form,
+    });
+
+    expect(res.status).toBe(404);
+    expect(await fs.readdir(path.join(base, 'handoff')).catch(() => [])).toEqual([]);
+  } finally {
+    removeTempDir(base);
+  }
 });
 
 it('answers the same approval from the browser session cookie (S65)', async () => {
