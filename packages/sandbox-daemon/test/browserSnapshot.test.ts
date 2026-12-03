@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assignSnapshotRefs,
   findInSnapshot,
+  mergeCapturedSnapshot,
   nodesFromAxTree,
   pageSnapshot,
   pageText,
@@ -227,5 +228,65 @@ describe('finding in a snapshot (F09, S58)', () => {
     expect(found.lines).toHaveLength(2);
     expect(found.truncated).toBe(true);
     expect(found.total).toBe(3);
+  });
+});
+
+describe('merging an action’s fresh tree into the registered snapshot (F09, S59)', () => {
+  const registered = (): CapturedSnapshot => ({
+    url: 'https://shop.example/checkout',
+    title: 'Checkout',
+    snapshot: 's12',
+    revision: 3,
+    nodes: assignSnapshotRefs(
+      nodesFromAxTree(
+        [
+          node('1', 'textbox', 'Email', { value: { value: '' }, backendDOMNodeId: 10 }),
+          node('2', 'button', 'Place order', { backendDOMNodeId: 11 }),
+          node('3', 'link', 'Sign in', { backendDOMNodeId: 12 }),
+          node('4', 'StaticText', 'Your order', { backendDOMNodeId: 13 }),
+        ],
+        new Map(),
+        { width: 1920, height: 1080, scrollY: 0 },
+      ),
+    ),
+  });
+
+  it('keeps refs for elements that stayed, updates a value and adds a fresh ref', () => {
+    const previous = registered();
+    const fresh = nodesFromAxTree(
+      [
+        node('1', 'textbox', 'Email', { value: { value: 'a@b.c' }, backendDOMNodeId: 10 }),
+        node('2', 'button', 'Place order', { backendDOMNodeId: 11 }),
+        node('3', 'button', 'Pay now', { backendDOMNodeId: 14 }),
+        node('4', 'StaticText', 'Your order', { backendDOMNodeId: 13 }),
+      ],
+      new Map(),
+      { width: 1920, height: 1080, scrollY: 0 },
+    );
+    const diff = mergeCapturedSnapshot(previous, fresh);
+    expect(diff.tooLarge).toBe(false);
+    expect(diff.changed).toEqual(['- textbox "Email" value="a@b.c" @e1']);
+    expect(diff.added).toEqual(['- button "Pay now" @e4']);
+    expect(diff.removed).toEqual(['- link "Sign in" @e3']);
+    // The old refs still resolve to the same backend nodes, and the new one gets the next id.
+    expect(diff.captured.snapshot).toBe('s12');
+    expect(diff.captured.nodes.find((entry) => entry.backendNodeId === 10)?.ref).toBe('e1');
+    expect(diff.captured.nodes.find((entry) => entry.backendNodeId === 14)?.ref).toBe('e4');
+    expect(diff.captured.nodes.some((entry) => entry.backendNodeId === 12)).toBe(false);
+  });
+
+  it('calls a diff too large when more lines changed than the limit', () => {
+    const previous = registered();
+    const fresh = nodesFromAxTree(
+      Array.from({ length: 4 }, (_, index) =>
+        node(`${index + 1}`, 'button', `New ${index}`, { backendDOMNodeId: 20 + index }),
+      ),
+      new Map(),
+      { width: 1920, height: 1080, scrollY: 0 },
+    );
+    const diff = mergeCapturedSnapshot(previous, fresh, { limit: 2 });
+    expect(diff.tooLarge).toBe(true);
+    expect(diff.added).toHaveLength(4);
+    expect(diff.removed).toHaveLength(3);
   });
 });

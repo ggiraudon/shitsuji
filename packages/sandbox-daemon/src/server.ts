@@ -22,6 +22,10 @@ import {
   browserScreenshotRequestSchema,
   browserSnapshotReplySchema,
   browserSnapshotRequestSchema,
+  browserActReplySchema,
+  browserActRequestSchema,
+  browserInspectReplySchema,
+  browserInspectRequestSchema,
   desktopA11yActReplySchema,
   desktopA11yActRequestSchema,
   desktopA11yFindQuerySchema,
@@ -349,6 +353,24 @@ export function createSandboxServer(deps: SandboxServerDeps): http.Server {
             res,
             200,
             browserBackReplySchema.parse(await browser().back(request.sessionId)),
+          );
+        }
+        case SANDBOX_ROUTES.browserAct: {
+          const request = parse(browserActRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserActReplySchema.parse(await browser().act(request.sessionId, request)),
+          );
+        }
+        case SANDBOX_ROUTES.browserInspect: {
+          const request = parse(browserInspectRequestSchema, body);
+          return send(
+            res,
+            200,
+            browserInspectReplySchema.parse(
+              await browser().inspectTarget(request.sessionId, request),
+            ),
           );
         }
         case SANDBOX_ROUTES.browserClose: {

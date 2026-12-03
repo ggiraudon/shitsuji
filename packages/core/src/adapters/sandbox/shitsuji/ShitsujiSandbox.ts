@@ -1,7 +1,9 @@
 import {
+  browserActReplySchema,
   browserBackReplySchema,
   browserCloseReplySchema,
   browserFindReplySchema,
+  browserInspectReplySchema,
   browserNavigateReplySchema,
   browserOpenReplySchema,
   browserReadReplySchema,
@@ -46,15 +48,20 @@ import type { z } from 'zod';
 import { SandboxUnavailable } from '../../../domain/errors.js';
 import type { SessionId } from '../../../domain/model/ids.js';
 import type {
+  BrowserActOptions,
   BrowserBackState,
   BrowserCapability,
   BrowserFindQuery,
   BrowserFindResult,
   BrowserImage,
+  BrowserPageChange,
   BrowserPageSnapshot,
   BrowserPageState,
   BrowserPageText,
   BrowserSession,
+  BrowserStep,
+  BrowserTargetInfo,
+  BrowserTargetRequest,
   DesktopA11yActRequest,
   DesktopA11yActResult,
   DesktopA11yFindQuery,
@@ -669,6 +676,20 @@ export class ShitsujiDesktop implements DesktopCapability {
 /** One browser call may take as long as the daemon's 60 s deadline; the client waits a little more. */
 const BROWSER_CALL_TIMEOUT_MS = 65_000;
 
+/** A core step as the wire schema spells it; only the fields its kind uses cross the wire. */
+function toWireStep(step: BrowserStep): Record<string, unknown> {
+  return {
+    kind: step.kind,
+    ...(step.ref !== undefined && { ref: step.ref }),
+    ...(step.text !== undefined && { text: step.text }),
+    ...(step.option !== undefined && { option: step.option }),
+    ...(step.key !== undefined && { key: step.key }),
+    ...(step.path !== undefined && { path: step.path }),
+    ...(step.accept !== undefined && { accept: step.accept }),
+    ...(step.checked !== undefined && { checked: step.checked }),
+  };
+}
+
 /**
  * The browser side of the shitsuji driver (F09, S57): Playwright runs in the daemon against a
  * Chromium on the desktop display, with no CDP port to reach. Core opens one context per session and
@@ -777,6 +798,37 @@ class ShitsujiBrowserSession implements BrowserSession {
     );
     this.state = { url: reply.url, title: reply.title, revision: reply.revision };
     return reply;
+  }
+
+  /** Runs one to ten steps and returns the change report (S59). */
+  async act(steps: readonly BrowserStep[], opts: BrowserActOptions): Promise<BrowserPageChange> {
+    const reply = await this.client.call(
+      SANDBOX_ROUTES.browserAct,
+      browserActReplySchema,
+      {
+        sessionId: this.sessionId,
+        ...(opts.snapshot && { snapshot: opts.snapshot }),
+        steps: steps.map(toWireStep),
+        ...(opts.settleMs !== undefined && { settleMs: opts.settleMs }),
+      },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
+    this.state = {
+      url: reply.url ?? this.state.url,
+      title: reply.title ?? this.state.title,
+      revision: reply.revision,
+    };
+    return reply;
+  }
+
+  /** The element's own facts for the trust check (S59). */
+  async inspectTarget(request: BrowserTargetRequest): Promise<BrowserTargetInfo> {
+    return this.client.call(
+      SANDBOX_ROUTES.browserInspect,
+      browserInspectReplySchema,
+      { sessionId: this.sessionId, snapshot: request.snapshot, ref: request.ref },
+      BROWSER_CALL_TIMEOUT_MS,
+    );
   }
 
   /** A scaled PNG of the page viewport, with the frame hash a duplicate check uses. */

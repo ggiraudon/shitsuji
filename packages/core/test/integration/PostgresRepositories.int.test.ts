@@ -261,6 +261,7 @@ describe('Postgres-only guarantees', () => {
         'created_at',
         'ended_at',
       ],
+      budget_limit_notices: ['owner_id', 'period_start', 'kind', 'noticed_at'],
       approvals: [
         'id',
         'owner_id',
