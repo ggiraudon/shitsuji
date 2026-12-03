@@ -1,10 +1,10 @@
 import ReactMarkdown from 'react-markdown';
-import { fileNameOf, fileUrl, isPreviewable } from '../api/files';
+import { fileNameOf, fileUrl, isFileReference } from '../api/files';
 
 /** A relative link to a file the agent made points at the authenticated file API (S66). */
 function localFileHref(href: string | undefined): string | undefined {
   if (!href || href.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return undefined;
-  return isPreviewable(fileNameOf(href)) ? fileUrl(href) : undefined;
+  return isFileReference(fileNameOf(href)) ? fileUrl(href) : undefined;
 }
 
 /**

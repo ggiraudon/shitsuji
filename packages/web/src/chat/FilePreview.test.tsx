@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FilePreview, FileReferences, sandboxDocument } from './FilePreview';
@@ -93,6 +93,18 @@ describe('file references in a reply', () => {
     ).toBeInTheDocument();
     const frame = await screen.findByTitle('Preview of report.html');
     expect(frame.getAttribute('sandbox')).toBe('');
+  });
+
+  it('still offers a download for a file with no preview', async () => {
+    render(<FileReferences text="Here is [archive.zip](exports/archive.zip)." />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Preview archive.zip' }));
+    const dialog = screen.getByRole('dialog', { name: 'Preview of archive.zip' });
+    expect(dialog).toHaveTextContent(/no preview/i);
+    expect(within(dialog).getByRole('link', { name: 'Download archive.zip' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('download=1'),
+    );
   });
 
   it('ignores links that are not workspace files', () => {
