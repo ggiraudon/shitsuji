@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises';
+﻿import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -642,4 +642,50 @@ it('refuses a file for a session that does not exist before writing it', async (
   } finally {
     removeTempDir(base);
   }
+});
+
+it('answers the same approval from the browser session cookie (S65)', async () => {
+  const { app, repos } = await setup();
+  const approval = Approval.request({
+    id: asId<ApprovalId>('approval-browser'),
+    ownerId: asId<OwnerId>('owner'),
+    turnId: asId<TurnId>('turn-1'),
+    sessionId: asId<SessionId>('session-1'),
+    tool: 'test.notify',
+    effect: 'external',
+    target: 'core',
+    actionHash: 'b'.repeat(64),
+    arguments: { text: 'Hello' },
+    summary: 'test.notify (external) {"text":"Hello"}',
+    reason: 'the owner must approve it',
+    createdAt: new Date('2026-11-17T10:00:00Z'),
+  });
+  await repos.approvals.insert(approval);
+
+  const signIn = await app.request('/api/sign-in', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: 'secret' }),
+  });
+  expect(signIn.status).toBe(200);
+  const cookie = signIn.headers.getSetCookie()[0]!.split(';')[0]!;
+
+  // The list Telegram reads and the browser card are the same record.
+  const listed = await app.request('/api/approvals', { headers: { cookie } });
+  expect(listed.status).toBe(200);
+  const { approvals } = (await listed.json()) as { approvals: { id: string }[] };
+  expect(approvals.map((a) => a.id)).toContain('approval-browser');
+
+  const answered = await app.request('/api/approvals/approval-browser', {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: 'approve' }),
+  });
+  expect(answered.status).toBe(200);
+  expect(((await answered.json()) as { approval: { status: string } }).approval.status).toBe(
+    'approved',
+  );
+  expect((await repos.approvals.get(asId<ApprovalId>('approval-browser')))?.status).toBe(
+    'approved',
+  );
 });

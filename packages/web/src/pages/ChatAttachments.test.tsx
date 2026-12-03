@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageDto } from '@shitsuji/shared';
 import { ChatPage } from './ChatPage';
+import { MemoryRouter } from 'react-router-dom';
+import { ComputerActionsProvider } from '../computer/TakeoverContext';
 import { FakeSocket } from '../test/fakeSocket';
 
 const SESSION = 'session-1';
@@ -59,7 +61,13 @@ describe('attachments in the chat', () => {
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ChatPage />);
+    render(
+      <MemoryRouter>
+        <ComputerActionsProvider>
+          <ChatPage />
+        </ComputerActionsProvider>
+      </MemoryRouter>,
+    );
     await screen.findByText('Say hello to start the conversation.');
 
     const user = userEvent.setup();

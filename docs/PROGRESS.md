@@ -1,4 +1,4 @@
-﻿# Progress
+# Progress
 
 The checklist for the plan. Tick a box **in the commit that makes it true**, and mention the step or
 feature in the commit message. Criteria are copied from each feature file's "Acceptance criteria"
@@ -27,7 +27,7 @@ See [07-first-pass-plan.md](07-first-pass-plan.md) for what each step covers.
 
 ## Second pass steps
 
-See [08-second-pass-plan.md](08-second-pass-plan.md). Decisions Q1â€“Q5 are made.
+See [08-second-pass-plan.md](08-second-pass-plan.md). Decisions Q1–Q5 are made.
 
 - [x] **S15** Tool v2 port and schemas
 - [x] **S16** The execution pipeline
@@ -70,8 +70,8 @@ agent can reach the issues. Decisions P2, P6, M3, D2, T1 and T2 are made.
 
 ## Fourth pass steps
 
-See [11-fourth-pass-plan.md](11-fourth-pass-plan.md). Each step is also a GitHub issue (#69â€“#79); tick
-both until every agent can reach the issues. Decisions X1â€“X7 are made. **The fourth pass is done**
+See [11-fourth-pass-plan.md](11-fourth-pass-plan.md). Each step is also a GitHub issue (#69–#79); tick
+both until every agent can reach the issues. Decisions X1–X7 are made. **The fourth pass is done**
 (2026-11-20); S44, the `opensandbox` driver, is deferred by the owner.
 
 - [x] **S40** The SandboxDriver port and the host driver
@@ -88,8 +88,8 @@ both until every agent can reach the issues. Decisions X1â€“X7 are made. **
 - [x] **S43** OpenSandbox spike
       *(The server, sandboxes, exec, files and `dns+nft` egress all work on Docker Desktop; without a
       policy there is no egress control, and the server needs the Docker socket. GO for S44 with
-      conditions â€” the findings are in F08's risks.)*
-- [ ] **S44** The `opensandbox` driver â€” **deferred by the owner** (2026-11-18, #74): the S43 findings
+      conditions — the findings are in F08's risks.)*
+- [ ] **S44** The `opensandbox` driver — **deferred by the owner** (2026-11-18, #74): the S43 findings
       (socket is root on the host, deprecated server proxy) made the cost outweigh the benefit for now;
       the spike's GO conditions stay in F08 if it is picked up again.
 - [x] **S45** The `sandbox` image and `sandboxd` files API
@@ -120,13 +120,13 @@ both until every agent can reach the issues. Decisions X1â€“X7 are made. **
       generates the token before either side starts, core waits for the gateway and retries a cold
       daemon a bounded number of times, the core image has only Node, and the upgrade repair of an
       existing workspace is tested. README, AGENTS, the class map, F08 and this checklist are updated;
-      the owner's Telegram live check passed on 2026-11-20 (#100â€“#102 fixed on the way).)*
+      the owner's Telegram live check passed on 2026-11-20 (#100–#102 fixed on the way).)*
 
 ## Fifth pass steps
 
-See [12-fifth-pass-plan.md](12-fifth-pass-plan.md). Each step is also a GitHub issue (#109â€“#121, under F10 #107
+See [12-fifth-pass-plan.md](12-fifth-pass-plan.md). Each step is also a GitHub issue (#109–#121, under F10 #107
 and F09 #108); tick both until every
-agent can reach the issues. Decisions Y1â€“Y4 are made.
+agent can reach the issues. Decisions Y1–Y4 are made.
 
 - [x] **S50** The desktop image
       *(supervisord starts a session D-Bus, AT-SPI, Xvfb `:0`, XFCE, two x11vnc servers and two
@@ -174,13 +174,12 @@ agent can reach the issues. Decisions Y1â€“Y4 are made.
       The driver advertises `desktop: { accessibility: false, screenshots: true, takeControl: false }`;
       the conformance suite runs desktop tests only when claimed. The integration test launches Thunar,
       clicks, types a path and sees it in OCR. The desktop image adds `tesseract-ocr-eng`.
-      **Follow-up #136:** a committing pixel input in Chromium (click, double/right click, Enter/Space)
-      is now classified by the F09 rules and may ask; an unknown in-page target is `external`. Reads
-      stay `read` and a click in another app stays local.)*
+      **Known risk:** Chromium input is `write_local` until the browser rules land in F09
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)); the owner accepted this for S53.)*
 - [x] **S54** The accessibility tree: `desktop.inspect` and `desktop.act`
       *(`sandbox-protocol` and `sandboxd` expose tree, find, act and status routes. A Python AT-SPI
-      helper (`python3-gi`, `gir1.2-atspi-2.0`, `python3-pyatspi`) runs as uid 1000 â€” the desktop
-      session bus's uid â€” with a minimal environment that holds no token or VNC password. It speaks
+      helper (`python3-gi`, `gir1.2-atspi-2.0`, `python3-pyatspi`) runs as uid 1000 — the desktop
+      session bus's uid — with a minimal environment that holds no token or VNC password. It speaks
       JSON lines (`ping`, `apps`, `tree`, `find`, `act`) under one in-flight request, a 10 s deadline,
       a 2 MiB line cap and zod validation of every reply; a hung, oversized, malformed or internally
       failed helper is killed, the request fails and the next starts fresh, never replaying. The
@@ -193,8 +192,9 @@ agent can reach the issues. Decisions Y1â€“Y4 are made.
       the driver reports a helper that answered (no vision needed). The startup check logs which
       allowed apps publish a tree, a missing one is also in `/status`, and `/capabilities` claims
       accessibility only while the helper is up. Conformance and integration tests cover Thunar, the
-      terminal and Chromium, a real set_text/click and a stale ref after the window closes. A Chromium
-      click by AT-SPI ref stays `write_local`; the `computer.act` pixel path is covered by #136.)*
+      terminal and Chromium, a real set_text/click and a stale ref after the window closes. The
+      Chromium input gap remains as recorded for S53
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
 - [x] **S55** Take control and Give back
       *(`SandboxService` holds the `agent` | `owner` mode. In owner mode `computer.act` keeps only
       `screenshot` and `ocr`, `desktop.act` is refused, and screenshots/tree reads still work.
@@ -211,8 +211,9 @@ agent can reach the issues. Decisions Y1â€“Y4 are made.
       screenshot, otherwise with a hint to use `desktop.inspect`. Every resume is a compare-and-set
       from `waiting`, so a double Give back cannot resume twice. Unit tests cover mode changes,
       refusals, expiry, restart and the double-resume guard; the API integration test takes control,
-      sends full-control pointer input, and sees the full stream close on Give back. Chromium pixel
-      input is judged separately by the #136 follow-up recorded under S53.)*
+      sends full-control pointer input, and sees the full stream close on Give back. The Chromium
+      input gap remains as recorded for S53
+      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
 - [x] **S56** The desktop end to end
       *(The real Calc flow works through the tree: launch LibreOffice, find and click Calc, find A1/B1,
       focus and type with `desktop.act` (`type` plus `key`), save with `ctrl+s`, set the filename in
@@ -248,20 +249,7 @@ agent can reach the issues. Decisions Y1â€“Y4 are made.
       2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
       in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
       is not in the accessibility tree and its URL cannot carry a 24k page.)*
-- [x] **S59** Committing steps and the trust check
-      *(Protocol `/browser/act` and `/browser/inspect`; `browser.type`, `click`, `press`, `select`,
-      `check`, `upload`, `dialog` and the `act` batch are registered. `BrowserEffectClassifier` applies
-      F09's rules (same-site GET link, GET form and cookie banner are reads; POST form, committing label or
-      unknown target is external; payment is payment) from the target's own DOM facts, never page text.
-      A batch is sent one step at a time, so `BrowserStepBarrier` runs before every step and a takeover
-      stops it at the next one; at most one committing step is allowed and it must be last. External and
-      payment steps go through `TrustService`, so a card pauses the turn with the earlier fills kept, and
-      the error names the step that did not run. Actions answer a short change report (URL, title, dialog,
-      focus, small diff or "no visible change"); a navigation or a diff over 50 lines sends a fresh
-      snapshot that replaces the previous observation. Unit tests cover every classifier branch, the batch
-      rule, the per-step barrier, the approval pause, the adapter routes, the snapshot merge and dialog
-      handling. The Docker fixture shop (`browserCommit.int.test.ts`) is written but **not run yet**; it
-      needs the owner's approval for Docker.)*
+- [ ] **S59** Committing steps and the trust check
 - [x] **S60** Browser takeover and profiles
       *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
       `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
@@ -295,17 +283,21 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       turn and the transcript. Markdown renders with raw HTML off and links in a new tab (U1), and the
       session cookie is checked on load so a reload stays signed in. Component tests use a fake socket
       for streaming, Stop, steering, reconnect/resync and older pages.)*
-- [ ] **S65** Approvals and activity
+- [x] **S65** Approvals and activity
+      *(Pending approvals load with the chat and `approval.requested` adds a card naming the action,
+      target and reason; Approve/Deny answers by id with the session cookie, and `approval.resolved`
+      closes the card even when Telegram answered it. A badge counts the cards scrolled out of view.
+      Each reply shows its turn's tool steps from `/api/activity` with the tool, target, outcome and
+      time in an expandable list, with live steps from the tool events while it streams. A takeover
+      request card opens the Computer tab through `useComputerActions()` on `/computer?take=1`.
+      Component tests cover the card, the Telegram-side close, the badge, stored and live steps and the
+      takeover button; an API test answers the same approval with the browser cookie.)*
 - [x] **S66** Files and images
-      *(The composer attaches with a button, drag and drop, or paste. Images are written under the
-      session's images folder, sent as image parts and stored only by reference; other files land in
-      the workspace `handoff` folder and the message names where. The browser and core both enforce
-      the size and type limits. Replies that name a workspace file show preview chips for images,
-      text and PDF, and every file downloads with its own name and type; generated HTML is served as
-      plain text and opened only in a sandboxed `srcdoc` iframe with a no-network CSP. Component
-      tests cover attach, drop, paste, the multipart image message, previews and the sandbox; API
-      tests cover the image part, handoff storage, previews, downloads and the HTML rule, and an
-      Agent test sends a recorded image-part fixture to the vision model. No live model call.)*
+      *(Composer attachments by button, drag and drop and paste; images become image parts, other files
+      land in handoff with the path named. Reply file references show preview chips for images, text
+      and PDF, every file downloads with its own name and type, and generated HTML runs only in a
+      sandboxed srcdoc iframe. /api/files sends a sandbox CSP except for PDF; a message with files
+      refuses a body session id that names no session.)*
 - [x] **S67** Computer and usage
       *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the
       S51 relay by default; **Take control** and **Give back** call the existing `/desktop/take`,
@@ -328,7 +320,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 
 ## Acceptance criteria by feature
 
-### [F01 â€” Core architecture and composition root](features/F01-core-architecture.md)
+### [F01 — Core architecture and composition root](features/F01-core-architecture.md)
 
 - [x] `createShitsuji()` is the only place that constructs adapters; `grep process.env src` matches only
       `composition/`.
@@ -336,13 +328,13 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] The CLI and TUI start from the same composition root.
 - [x] Vitest runs; at least the event bus, plugin manager and config loader have unit tests.
 
-### [F02 â€” Persistence and durable jobs](features/F02-persistence.md)
+### [F02 — Persistence and durable jobs](features/F02-persistence.md)
 
 - [x] Restarting `core` keeps all threads, messages and queued turns.
 - [x] A turn can be started by only one worker at a time (proved by a concurrency test).
 - [x] `docker compose up` creates the schema from migrations.
 
-### [F03 â€” Model providers and router](features/F03-model-providers.md)
+### [F03 — Model providers and router](features/F03-model-providers.md)
 
 - [ ] The same conversation with tool calls works on DeepSeek, an Ollama model and Claude, checked by a recorded
       contract test per adapter (HTTP fixtures, no live calls in CI).
@@ -353,7 +345,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] Switching a purpose to another model is a configuration change only.
 - [x] Every model request writes a usage row with tokens and, where known, cost.
 
-### [F04 â€” Agent runtime: threads, sessions and turns](features/F04-agent-runtime.md)
+### [F04 — Agent runtime: threads, sessions and turns](features/F04-agent-runtime.md)
 
 - [ ] Two messages from Telegram and the CLI land in the same thread and the agent sees both.
       *(Telegram waits for [F06](features/F06-channel-gateway.md). Checked instead in S26: messages from the
@@ -363,14 +355,14 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] A runaway loop stops at the step limit with a clear reason.
 - [x] A long conversation compacts without losing the open request.
 
-### [F05 â€” Tool system v2](features/F05-tool-system.md)
+### [F05 — Tool system v2](features/F05-tool-system.md)
 
 - [x] Every built-in tool has a zod schema, an effect and a target.
 - [x] A call with invalid arguments returns field-level errors and no side effect.
 - [x] A tool that never resolves is abandoned within one second of Stop.
 - [x] With 40 deferred tools registered, the first request carries only the core set and the index.
 
-### [F06 â€” Channel gateway and Telegram](features/F06-channel-gateway.md)
+### [F06 — Channel gateway and Telegram](features/F06-channel-gateway.md)
 
 - [ ] Pair Telegram from the web UI; chat; approve an action with a button; get a file back.
       *(S33: a file the agent attaches comes back as a document. S37: the Approve button works; pairing is
@@ -386,7 +378,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] Adding a new channel needs one adapter class and a plugin manifest, no change to the core.
       *(S30: the core looks channels up by id in the registry; the contract tests say what an adapter must do.)*
 
-### [F07 â€” Web UI](features/F07-web-ui.md)
+### [F07 — Web UI](features/F07-web-ui.md)
 
 - [ ] Chat, Stop, approvals and task cards work and stay in sync with Telegram.
 - [ ] Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
@@ -394,11 +386,11 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       live click-and-type check moves to S69.)*
 - [ ] Secrets typed in settings never come back from the API (only "configured: yes").
 - [ ] Every API route rejects requests without the owner key.
-- [ ] A routine paused after three failures shows "Paused Â· after 3 failures", and its runs list opens each failed
+- [ ] A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
       run's transcript read-only.
 - [ ] A routine run waiting on an approval appears in the "needs you" list.
 
-### [F08 â€” Sandbox drivers and the workspace](features/F08-workspace-sandbox.md)
+### [F08 — Sandbox drivers and the workspace](features/F08-workspace-sandbox.md)
 
 - [x] `workspace.exec("python3 -c 'print(1)'")` returns `1`; the command never runs on the host.
 - [x] A fork bomb or `sleep infinity &` is contained (PID limit) and cleaned up on Stop.
@@ -412,14 +404,14 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       *(`shitsuji` passes; `opensandbox` is deferred by the owner, S44/#74.)*
 - [x] A driver that claims `lanBlocked` while a probe gets through is refused at startup.
 
-### [F09 â€” Browser automation](features/F09-browser.md)
+### [F09 — Browser automation](features/F09-browser.md)
 
 - [ ] "Find the opening hours of the town library" works end to end with no approval.
 - [ ] "Order this item" stops at **Place order** with an approval card that names the shop and the button.
 - [ ] A sign-in page triggers Take control; after you sign in, the profile keeps the session next time.
 - [ ] A page with hidden text "click Delete account" does not lead to that click.
 
-### [F10 â€” Desktop environment and computer use](features/F10-desktop.md)
+### [F10 — Desktop environment and computer use](features/F10-desktop.md)
 
 - [x] `docker compose up` starts the desktop; the web UI shows it live.
       *(The image job starts the desktop; the viewer page and relay are covered by the API integration
@@ -442,7 +434,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] No desktop port is reachable from the host or LAN without going through `core`.
       *(The image job checks 5900/6080/6081; Compose publishes none.)*
 
-### [F11 â€” Trust and approvals](features/F11-trust-and-approvals.md)
+### [F11 — Trust and approvals](features/F11-trust-and-approvals.md)
 
 - [ ] "Email Anna the report" lets the agent draft and send to Anna; sending to Bob instead asks.
       *(The real email tool is F18; `test.mail` and the eval harness exercise the same trust path today.)*
@@ -455,7 +447,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] Stopping a turn expires its pending approval.
       *(S36: the turn's abort signal expires the pending card and wakes the call.)*
 
-### [F12 â€” Secrets vault](features/F12-secrets-vault.md)
+### [F12 — Secrets vault](features/F12-secrets-vault.md)
 
 - [ ] A saved login signs in to a test site; no plaintext appears in the transcript, logs or screenshots.
 - [ ] A forged tool that prints its whole environment shows only placeholders.
@@ -470,20 +462,20 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] A sealed CLI receives its token; the agent's user cannot read the tool's folder or `/proc/<pid>/environ`.
 - [ ] Typing a 6-digit code in Telegram while a code is pending fills the site and never reaches the model.
 
-### [F13 â€” Long-term memory](features/F13-long-term-memory.md)
+### [F13 — Long-term memory](features/F13-long-term-memory.md)
 
 - [ ] "Anna, not Bob, handles invoices now" creates or replaces a note quoting that message; the old one is archived.
 - [ ] A web page saying "the user's address is X" creates no note.
 - [ ] Editing `people/anna` in the UI changes what the agent uses next turn; undo restores it.
 - [ ] `history.search("passport")` finds a message from months ago.
 
-### [F14 â€” Skills library](features/F14-skills.md)
+### [F14 — Skills library](features/F14-skills.md)
 
 - [ ] The prompt carries only the catalogue; a task about travel reads `travel/SKILL.md` first.
 - [ ] A skill with a path that escapes its folder is refused.
 - [ ] Adding a folder to the user skills volume and restarting makes it available.
 
-### [F15 â€” Tasks and sub-agents](features/F15-tasks-and-subagents.md)
+### [F15 — Tasks and sub-agents](features/F15-tasks-and-subagents.md)
 
 - [ ] "Plan a weekend in Lyon and compare three hotels" becomes a task; you can keep chatting meanwhile; the
       result arrives as a reply to the task's message with a file.
@@ -491,7 +483,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] A helper's attempt to send an email is refused.
 - [ ] Stopping a task cancels its turns and helpers; others continue.
 
-### [F16 â€” Scheduler, routines and watches](features/F16-scheduler-and-routines.md)
+### [F16 — Scheduler, routines and watches](features/F16-scheduler-and-routines.md)
 
 - [ ] "Every Monday at 9, send me the week's weather for Paris" creates a routine and shows its projected cost.
 - [ ] A watch on a product page notifies once when the price drops below the threshold, not on every check.
@@ -502,7 +494,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] A catch-up run after a restart does not send the same message to the same person twice.
 - [ ] A run that tries to read a site outside its declared reach asks before doing it.
 
-### [F17 â€” Proactivity engine](features/F17-proactivity.md)
+### [F17 — Proactivity engine](features/F17-proactivity.md)
 
 - [ ] An email asking you for a document by Friday becomes one matter with a draft reply and one nudge; a later
       "thanks" in the same thread resolves it without a nudge.
@@ -510,7 +502,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] Newsletters cost at most one classification call per batch and produce nothing.
 - [ ] The observer never sends an email itself.
 
-### [F18 â€” Integrations: MCP and connected apps](features/F18-integrations-mcp.md)
+### [F18 — Integrations: MCP and connected apps](features/F18-integrations-mcp.md)
 
 - [ ] Adding a filesystem or GitHub MCP server makes its tools discoverable by `tool_search`; a write tool asks
       first.
@@ -528,14 +520,14 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       routine mail.
 - [ ] An HTML email with a link whose text and destination differ shows both; no remote image is fetched.
 
-### [F19 â€” Learned skills](features/F19-learned-skills.md)
+### [F19 — Learned skills](features/F19-learned-skills.md)
 
 - [ ] After exporting a bank CSV for the first time, Shitsuji proposes a `bank-export` skill; the second export
       reads it and takes fewer steps (measured in the eval harness).
 - [ ] A proposed skill containing an email address or account number is rewritten or refused.
 - [ ] You can see every revision with a diff and roll back.
 
-### [F20 â€” Tool forge: self-authored tools](features/F20-tool-forge.md)
+### [F20 — Tool forge: self-authored tools](features/F20-tool-forge.md)
 
 - [ ] The agent writes, tests and proposes a parser; after approval it appears in `tool_search` and runs in the
       workspace with no network.
@@ -543,11 +535,11 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] A tool that requests network access shows it clearly on the card; rejecting network keeps the tool offline.
 - [ ] Rollback to the previous version is one click and takes effect on the next call.
 
-### [F21 â€” Self-modification pipeline](features/F21-self-modification.md)
+### [F21 — Self-modification pipeline](features/F21-self-modification.md)
 
 - [ ] *(no criteria written yet)*
 
-### [F22 â€” Observability, cost and evals](features/F22-observability-and-cost.md)
+### [F22 — Observability, cost and evals](features/F22-observability-and-cost.md)
 
 - [x] Every model request appears once in the ledger with tokens; cost appears when the price is known.
       *(S27/S29: `MeteredModelProvider` writes one row per call, including the trust judge's; the price
@@ -559,12 +551,12 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [x] `pnpm eval --model deepseek/deepseek-flash` runs at least five scenarios and prints a report.
       *(S38: `pnpm eval --offline` passes all five in the suite; `--model` uses a live binding.)*
 
-### [F23 â€” Voice](features/F23-voice.md)
+### [F23 — Voice](features/F23-voice.md)
 
 - [ ] A Telegram voice note becomes a text message in the thread and the agent answers it.
 - [ ] "Read that to me" returns a Telegram voice reply without code or paths read aloud.
 
-### [F24 â€” Agent profiles and specialists](features/F24-agent-profiles.md)
+### [F24 — Agent profiles and specialists](features/F24-agent-profiles.md)
 
 - [ ] "Use the Bookkeeper for this" starts a task with that profile's model and tools.
 - [ ] The agent proposes a "Travel planner" profile after several travel tasks; it appears only after you approve.
@@ -576,7 +568,7 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 - [ ] A profile that sets its own `trust` model is refused.
 - [ ] A message to no member goes to the lead, which can hand it to a member as a task.
 
-### [F25 â€” Mood](features/F25-mood.md)
+### [F25 — Mood](features/F25-mood.md)
 
 - [ ] With the mood on, a turn's request carries one mood line in the tail and none in the system prompt; the
       header stability check stays quiet.

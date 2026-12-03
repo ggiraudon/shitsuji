@@ -459,178 +459,134 @@ code {
   margin: 0;
 }
 
-/* Attachments (S66): pending files in the composer, images in a bubble, preview chips. */
-.composer.dragging textarea {
-  border-color: var(--accent);
-  box-shadow: var(--focus);
-}
-
-.composer-files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.composer-files li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 4px 8px;
+/* Approval cards, the "needs you" badge and a turn's tool steps (S65). */
+.approval-card,
+.takeover-card {
+  max-width: min(100%, 720px);
+  padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
   background: var(--surface);
-  font-size: 0.85rem;
 }
 
-.composer-file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.approval-card h3,
+.takeover-card h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
 }
 
-.composer-file-size {
-  color: var(--muted);
+.approval-summary {
+  margin: 0 0 8px;
 }
 
-button.link-button {
-  width: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font-size: inherit;
-  font-weight: 600;
-  text-decoration: underline;
+.approval-details {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
 }
 
-.message.from-owner button.link-button {
-  color: inherit;
-}
-
-.composer-hint {
-  font-size: 0.75rem;
-}
-
-.message-images {
-  display: flex;
-  flex-wrap: wrap;
+.approval-details div {
+  display: grid;
+  grid-template-columns: 70px 1fr;
   gap: 8px;
+}
+
+.approval-details dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.approval-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-actions,
+.takeover-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-actions button,
+.takeover-actions button {
+  width: auto;
+}
+
+.approval-error {
   margin-bottom: 8px;
 }
 
-.message-image {
-  max-width: min(100%, 320px);
-  max-height: 240px;
-  border-radius: 9px;
-  object-fit: contain;
-}
-
-.file-references {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.file-reference {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
+.approval-sending {
+  margin: 8px 0 0;
+  color: var(--muted);
   font-size: 0.85rem;
 }
 
-.file-reference-download {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
-.file-preview-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 45%);
-}
-
-.file-preview {
-  display: flex;
-  width: min(100%, 880px);
-  max-height: min(90vh, 760px);
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  flex-direction: column;
-  gap: 10px;
-}
-
-.file-preview-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.file-preview-header h2 {
+.approval-badge {
+  width: auto;
+  align-self: center;
   margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.85rem;
+}
+
+.takeover-reason {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.tool-steps {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.tool-steps summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tool-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.tool-steps li {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.step-tool {
+  font-weight: 600;
+}
+
+.step-target {
   overflow: hidden;
-  font-size: 1.05rem;
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.file-preview-header button {
-  width: auto;
-  margin-left: auto;
+.step-outcome.ok {
+  color: var(--muted);
 }
 
-.file-preview-body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  justify-content: center;
-  overflow: auto;
+.step-outcome.other {
+  color: var(--danger);
 }
 
-.file-preview-image {
-  max-width: 100%;
-  max-height: 65vh;
-  object-fit: contain;
-}
-
-.file-preview-text {
-  width: 100%;
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  border-radius: 9px;
-  background: var(--bg);
-  font-size: 0.85rem;
-  white-space: pre-wrap;
-}
-
-.file-preview-pdf,
-.file-preview-html {
-  width: 100%;
-  min-height: 60vh;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg);
-}
-
-.file-download {
-  align-self: flex-start;
-  color: var(--accent);
+.tool-steps time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The tab bar moves to the bottom on a phone (S63), leaving room under the content. */
@@ -920,4 +876,85 @@ button.dock-toggle:hover:not(:disabled) {
   .content-split {
     padding: 16px;
   }
+}
+
+.file-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.file-preview {
+  display: flex;
+  width: min(100%, 880px);
+  max-height: min(90vh, 760px);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-preview-header h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-header button {
+  width: auto;
+  margin-left: auto;
+}
+
+.file-preview-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  justify-content: center;
+  overflow: auto;
+}
+
+.file-preview-image {
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+}
+
+.file-preview-text {
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 9px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+}
+
+.file-preview-pdf,
+.file-preview-html {
+  width: 100%;
+  min-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.file-download {
+  align-self: flex-start;
+  color: var(--accent);
 }
