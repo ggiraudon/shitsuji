@@ -293,7 +293,8 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       monthly limit yet, so it is not invented. Component tests cover watch-only by default,
       Take control and Give back, the dock and its persistence, the redirect and Usage; the relay's
       no-cookie refusal was already covered by the S51/S63 tests, and a web-session test is added.
-      The Docker viewer check is pending.)*
+      The Docker viewer check is written in `viewer.int.test.ts` (guarded by Docker availability)
+      but was not run here.)*
 - [ ] **S68** Phone and install
 - [ ] **S69** Live use
 
