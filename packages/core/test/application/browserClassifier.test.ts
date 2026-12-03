@@ -95,17 +95,45 @@ describe('BrowserEffectClassifier (F09, S59)', () => {
     expect(result.target).toBe('button "Place order", submits POST to shop.example/order');
   });
 
-  it('reads a cookie-banner choice even when it has a form', () => {
+  it('reads a cookie-banner choice with no form or committing label', () => {
     expect(
       classifier.classify({
         step: click(),
         target: target({
           name: 'Accept all',
           cookieBanner: true,
-          form: { method: 'post', action: 'https://shop.example/consent' },
+          form: undefined,
         }),
       }).effect,
     ).toBe('read');
+  });
+
+  it('does not let a consent wrapper downgrade a POST Place order', () => {
+    // A checkout often wraps "I consent to the terms" and Place order in one consent div.
+    const result = classifier.classify({
+      step: click(),
+      target: target({
+        name: 'Place order',
+        cookieBanner: true,
+        form: { method: 'post', action: 'https://shop.example/order' },
+      }),
+    });
+    expect(result.effect).toBe('external');
+    expect(result.target).toContain('submits POST to shop.example/order');
+  });
+
+  it('treats a same-site link with a committing label as external', () => {
+    const result = classifier.classify({
+      step: click(),
+      target: target({
+        role: 'link',
+        name: 'Delete',
+        href: 'https://shop.example/account/delete',
+        form: undefined,
+      }),
+    });
+    expect(result.effect).toBe('external');
+    expect(result.reason).toContain('names a purchase, send, delete');
   });
 
   it('treats a payment control as payment whatever its form says', () => {

@@ -98,6 +98,22 @@ export class BrowserEffectClassifier {
         target: `${described}, in a payment form`,
       };
     }
+    if (target.form && target.form.method.toLowerCase() !== 'get') {
+      return {
+        effect: 'external',
+        reason: 'a POST form changes something on the site',
+        target: `${described}, submits ${target.form.method.toUpperCase()} to ${shortUrl(
+          target.form.action,
+        )}`,
+      };
+    }
+    if (target.name && COMMITTING_LABEL.test(target.name)) {
+      return {
+        effect: 'external',
+        reason: `the label "${target.name}" names a purchase, send, delete, confirm or publish`,
+        target: described,
+      };
+    }
     if (target.cookieBanner) {
       return {
         effect: 'read',
@@ -112,15 +128,6 @@ export class BrowserEffectClassifier {
         target: `${described}, submits GET to ${shortUrl(target.form.action)}`,
       };
     }
-    if (target.form) {
-      return {
-        effect: 'external',
-        reason: 'a POST form changes something on the site',
-        target: `${described}, submits ${target.form.method.toUpperCase()} to ${shortUrl(
-          target.form.action,
-        )}`,
-      };
-    }
     if (target.href && sameSite(target.url, target.href)) {
       return {
         effect: 'read',
@@ -133,13 +140,6 @@ export class BrowserEffectClassifier {
         effect: 'external',
         reason: 'the link leaves the site the owner is on',
         target: `${described}, goes to ${shortUrl(target.href)}`,
-      };
-    }
-    if (target.name && COMMITTING_LABEL.test(target.name)) {
-      return {
-        effect: 'external',
-        reason: `the label "${target.name}" names a purchase, send, delete, confirm or publish`,
-        target: described,
       };
     }
     return {
