@@ -1,9 +1,14 @@
 import { z } from 'zod/v4';
 import { DESKTOP_APPS, DESKTOP_KEYS, DESKTOP_MAX_LONG_SIDE } from '@shitsuji/sandbox-protocol';
+import { asId, type SessionId } from '../../domain/model/ids.js';
 import type {
+  BrowserCapability,
+  BrowserStep,
+  BrowserTargetInfo,
   DesktopAction,
   DesktopCapability,
   DesktopRect,
+  DesktopWindow,
   SandboxFiles,
 } from '../../ports/SandboxDriver.js';
 import {
@@ -13,6 +18,11 @@ import {
   type ToolEffect,
   type ToolOutput,
 } from '../../ports/Tool.js';
+import { BrowserEffectClassifier } from '../browser/BrowserEffectClassifier.js';
+import type { ApprovalService } from '../trust/ApprovalService.js';
+import { actionRequest } from '../trust/ActionRequest.js';
+import { runTrustedAction } from '../trust/TrustService.js';
+import { PolicyOnlyTrust, type TrustPolicy } from '../trust/TrustPolicy.js';
 
 const point = z.number().int().min(0).max(100_000);
 const button = z.enum(['left', 'right', 'middle']).optional();
@@ -147,8 +157,25 @@ const actionSchema = z.discriminatedUnion('action', [
 ]);
 
 type ComputerAction = z.infer<typeof actionSchema>;
+type ActingAction = Exclude<ComputerAction, { action: 'screenshot' | 'wait' | 'ocr' }>;
 
 const READ_ACTIONS = new Set<ComputerAction['action']>(['screenshot', 'move', 'ocr']);
+
+/** What the browser guard needs: the F09 classifier and the same trust path as `browser.click`. */
+export interface ComputerActOptions {
+  /** The session's browser, when the driver has one. */
+  browser?: BrowserCapability;
+  /** The trust policy; a bare policy engine refuses an outside pixel action. */
+  trust?: TrustPolicy;
+  /** Records the end of an approved action. */
+  approvals?: ApprovalService;
+  /** The F09 classifier; one instance is stateless. */
+  classifier?: BrowserEffectClassifier;
+}
+
+/** What the browser guard did with a committing pixel action. */
+type GuardResult =
+  { status: 'none' } | { status: 'ran' } | { status: 'refused'; output: ToolOutput };
 
 /**
  * `computer.act` (S53): clicks, keys, typing, launch and OCR on the desktop. Every call ends with a
@@ -168,6 +195,9 @@ export class ComputerActTool extends BaseTool<typeof actionSchema> {
   /** The scale of the last screenshot the model saw, per session; input coordinates use it. */
   private readonly screenshotScales = new Map<string, number>();
 
+  private readonly trust: TrustPolicy;
+  private readonly classifier: BrowserEffectClassifier;
+
   constructor(
     /** Where the screenshot bytes are written, under the session's images folder. */
     private readonly files: SandboxFiles,
@@ -175,10 +205,19 @@ export class ComputerActTool extends BaseTool<typeof actionSchema> {
     private readonly desktop: DesktopCapability,
     /** True while the owner holds the desktop; then only screenshot and OCR are allowed. */
     private readonly isOwner: () => boolean = () => false,
+    /** The browser and trust path a committing pixel action in Chromium must use (#136). */
+    private readonly options: ComputerActOptions = {},
   ) {
     super();
+    this.trust = options.trust ?? new PolicyOnlyTrust();
+    this.classifier = options.classifier ?? new BrowserEffectClassifier();
   }
 
+  /**
+   * The outer effect stays `write_local`: a desktop pixel action is local until the guard below finds
+   * that Chromium is under the point, where the F09 classifier decides and the trust service may ask
+   * (#136). `screenshot`, `move` and `ocr` are reads.
+   */
   readonly effect: (args: ComputerAction) => ToolEffect = (args) =>
     READ_ACTIONS.has(args.action) ? 'read' : 'write_local';
 
@@ -220,9 +259,14 @@ export class ComputerActTool extends BaseTool<typeof actionSchema> {
       case 'scroll':
       case 'type':
       case 'key':
-      case 'launch_app':
-        await this.desktop.act(toDesktopAction(args, scale), ctx.signal);
+      case 'launch_app': {
+        const guard = await this.browserGuard(args, scale, ctx);
+        if (guard.status === 'refused') return guard.output;
+        if (guard.status === 'none') {
+          await this.desktop.act(toDesktopAction(args, scale), ctx.signal);
+        }
         break;
+      }
     }
 
     const screenshot = await this.desktop.screenshot({}, ctx.signal);
@@ -253,6 +297,187 @@ export class ComputerActTool extends BaseTool<typeof actionSchema> {
       images: [{ mediaType: 'image/png', ref, name }],
     };
   }
+
+  /**
+   * The trust check for a committing pixel action in Chromium (#136). A click, double/right click or
+   * Enter/Space is classified from the element under the point (or the focused element), through the
+   * same F09 classifier and trust path as `browser.click`. A non-browser window, a point over a
+   * desktop app, or a read (Tab, a GET search) is left as the local action it always was.
+   *
+   * The safe default when Chromium is under the point but the target cannot be read is `external`:
+   * the element under a pixel is unknown, so the action goes to the trust service rather than running
+   * unasked. With no trust service wired, `PolicyOnlyTrust` refuses that external action.
+   */
+  private async browserGuard(
+    args: ActingAction,
+    scale: number,
+    ctx: ToolContext,
+  ): Promise<GuardResult> {
+    const step = committingStep(args);
+    if (!step) return { status: 'none' };
+
+    let windows: DesktopWindow[];
+    try {
+      windows = await this.desktop.windows(ctx.signal);
+    } catch (error) {
+      // Without the window list core cannot tell a browser from a local app. A committing pixel
+      // input is not run on a guess (#136).
+      return {
+        status: 'refused',
+        output: {
+          content:
+            `The ${args.action} was not run: the desktop windows could not be read, so what is ` +
+            `under the input could not be checked. ${errorText(error)}`,
+          isError: true,
+        },
+      };
+    }
+
+    const point = displayPoint(args, scale);
+    const window = point ? topmostWindowAt(windows, point) : await this.focusedWindow(windows, ctx);
+    if (!window || !isChromium(window)) return { status: 'none' };
+    // A focused element belongs to one specific Chromium window. With several open, core cannot
+    // say which one the session's page is, so it leaves the target unknown rather than guessing.
+    const canInspect = point !== undefined || chromiumWindows(windows) === 1;
+
+    let target: BrowserTargetInfo | undefined;
+    if (this.options.browser && canInspect) {
+      try {
+        const inspected = this.options.browser.inspectInput
+          ? await this.options.browser.inspectInput(asId<SessionId>(ctx.sessionId), {
+              ...(point ?? {}),
+            })
+          : await (
+              await this.options.browser.open(asId<SessionId>(ctx.sessionId))
+            ).inspectInput({ ...(point ?? {}) });
+        target = inspected.inPage ? inspected.target : undefined;
+      } catch {
+        // A browser that cannot answer leaves the target unknown, never allowed.
+        target = undefined;
+      }
+    }
+
+    const classification = this.classifier.classify({
+      step,
+      ...(target && { target }),
+    });
+    if (classification.effect === 'read' || classification.effect === 'write_local') {
+      return { status: 'none' };
+    }
+
+    const described = target ? classification.target : unknownTargetText(args, point);
+    const request = actionRequest({
+      tool: this.name,
+      arguments: {
+        ...args,
+        target: described,
+      },
+      effect: classification.effect,
+      target: 'desktop',
+    });
+    const trusted = await runTrustedAction({
+      policy: this.trust,
+      ...(this.options.approvals && { approvals: this.options.approvals }),
+      request,
+      check: {
+        turnId: ctx.turnId,
+        sessionId: ctx.sessionId,
+        signal: ctx.signal,
+        ...(ctx.background !== undefined && { background: ctx.background }),
+      },
+      tool: this.name,
+      log: ctx.log,
+      run: () => this.desktop.act(toDesktopAction(args, scale), ctx.signal),
+    });
+    if (trusted.ran) return { status: 'ran' };
+    return {
+      status: 'refused',
+      output: {
+        content: `The ${args.action} did not run: ${trusted.reason}`,
+        isError: true,
+        data: {
+          effect: classification.effect,
+          target: described,
+          ...(trusted.decision.actionHash && { actionHash: trusted.decision.actionHash }),
+        },
+      },
+    };
+  }
+
+  /** The focused window when the driver reports one, else the topmost window it lists. */
+  private async focusedWindow(
+    windows: readonly DesktopWindow[],
+    ctx: ToolContext,
+  ): Promise<DesktopWindow | undefined> {
+    try {
+      const active = await this.desktop.activeWindow?.(ctx.signal);
+      if (active) return active;
+    } catch {
+      // Fall through to the stacking order; an unknown focus still checks the topmost window.
+    }
+    return windows.at(-1);
+  }
+}
+
+/** The committing step a pixel action stands for, or undefined when it cannot commit. */
+function committingStep(args: ActingAction): BrowserStep | undefined {
+  if (args.action === 'click' || args.action === 'double_click' || args.action === 'right_click') {
+    return { kind: 'click' };
+  }
+  if (args.action !== 'key') return undefined;
+  if (args.key === 'Return') return { kind: 'press', key: 'Enter' };
+  if (args.key === 'space') return { kind: 'press', key: 'Space' };
+  return undefined;
+}
+
+/** The display point a pointer action addresses, after undoing the screenshot scale. */
+function displayPoint(args: ActingAction, scale: number): { x: number; y: number } | undefined {
+  if (args.action !== 'click' && args.action !== 'double_click' && args.action !== 'right_click') {
+    return undefined;
+  }
+  const map = (value: number) => Math.round(value / scale);
+  return { x: map(args.x), y: map(args.y) };
+}
+
+/** The topmost listed window that contains a point; wmctrl lists windows bottom to top. */
+function topmostWindowAt(
+  windows: readonly DesktopWindow[],
+  point: { x: number; y: number },
+): DesktopWindow | undefined {
+  for (let index = windows.length - 1; index >= 0; index--) {
+    const window = windows[index]!;
+    if (window.width <= 0 || window.height <= 0) continue;
+    if (
+      point.x >= window.x &&
+      point.y >= window.y &&
+      point.x < window.x + window.width &&
+      point.y < window.y + window.height
+    ) {
+      return window;
+    }
+  }
+  return undefined;
+}
+
+/** Chromium's WM_CLASS is `chromium` or `chromium-browser`, depending on the image. */
+function isChromium(window: DesktopWindow): boolean {
+  return (window.app ?? '').toLowerCase().includes('chromium');
+}
+
+function chromiumWindows(windows: readonly DesktopWindow[]): number {
+  return windows.filter(isChromium).length;
+}
+
+function unknownTargetText(
+  args: ActingAction,
+  point: { x: number; y: number } | undefined,
+): string {
+  const where = point ? `at (${point.x}, ${point.y})` : 'with the keyboard focus';
+  return `the browser element ${where} (the target could not be determined)`;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** The pixel-level tool, registered only when the driver has a desktop and the vision model can see. */
@@ -260,8 +485,9 @@ export function computerActTools(
   files: SandboxFiles,
   desktop: DesktopCapability,
   isOwner: () => boolean = () => false,
+  options: ComputerActOptions = {},
 ): Tool[] {
-  return [new ComputerActTool(files, desktop, isOwner)];
+  return [new ComputerActTool(files, desktop, isOwner, options)];
 }
 
 function toDesktopAction(
