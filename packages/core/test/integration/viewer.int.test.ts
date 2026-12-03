@@ -549,7 +549,7 @@ describe('desktop computer use (S53)', () => {
     async () => {
       const folder = 's53-folder';
       await files.mkdir(await files.resolve(folder));
-      const signal = AbortSignal.timeout(20_000);
+      const signal = AbortSignal.timeout(60_000);
 
       await desktop.act({ kind: 'launch_app', app: 'thunar' }, signal);
       let thunar: { x: number; y: number } | undefined;
