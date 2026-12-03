@@ -1,5 +1,11 @@
 import { serializeError } from '../../domain/errors.js';
-import { asId, type OwnerId, type SessionId, type TurnId } from '../../domain/model/ids.js';
+import {
+  asId,
+  type ApprovalId,
+  type OwnerId,
+  type SessionId,
+  type TurnId,
+} from '../../domain/model/ids.js';
 import type { Logger } from '../../ports/Logger.js';
 import type { MessageRepository } from '../../ports/Repositories.js';
 import type { TrustBasis, TrustDecision } from '../../ports/Tool.js';
@@ -256,5 +262,89 @@ export class TrustService implements TrustPolicy {
     if (decision.verdict === 'allow') this.deps.log.debug('Trust decision', context);
     else this.deps.log.info('Trust decision', { ...context, reason: decision.reason });
     return decision;
+  }
+}
+
+/** The result of running one action through the trust policy: it ran, or it was refused. */
+export type TrustedActionResult<T> =
+  | {
+      /** The action ran and returned this value. */
+      ran: true;
+      /** What the tool produced. */
+      result: T;
+      /** The decision that allowed it. */
+      decision: TrustDecision;
+    }
+  | {
+      /** The action did not run. */
+      ran: false;
+      /** The decision that refused it (or asked and was not approved). */
+      decision: TrustDecision;
+      /** A line for the model: why it did not run. */
+      reason: string;
+    };
+
+/** What one trusted action needs. */
+export interface TrustedActionInput<T> {
+  /** The trust policy: the service in production, a fake in a test. */
+  policy: TrustPolicy;
+  /** Records the end of an approved action; absent when the graph has no approvals. */
+  approvals?: ApprovalService;
+  /** The exact action, already hashed. */
+  request: ActionRequest;
+  /** The turn and signal the decision is about. */
+  check: TrustCheck;
+  /** The tool's name, for the finish failure log. */
+  tool: string;
+  /** Where a failed approval finish is reported. */
+  log: Logger;
+  /** Runs the action only after an allow. */
+  run: () => Promise<T>;
+}
+
+/**
+ * The trust wrapper for a step inside a tool (S59), with the same semantics as `TrustMiddleware`:
+ * an allow runs the work, a refusal does not, and an approved action is reported executed or
+ * uncertain. The browser batches use it for their one committing step, which is classified from the
+ * live target first; a refusal leaves the earlier fills in place.
+ */
+export async function runTrustedAction<T>(
+  input: TrustedActionInput<T>,
+): Promise<TrustedActionResult<T>> {
+  const decision = await input.policy.decide(input.request, input.check);
+  if (decision.verdict !== 'allow') {
+    return {
+      ran: false,
+      decision,
+      reason:
+        decision.reason ??
+        `${input.request.tool} did not run because it needs the owner's approval.`,
+    };
+  }
+  try {
+    const result = await input.run();
+    await finishApproval(input, decision, true);
+    return { ran: true, result, decision };
+  } catch (error) {
+    await finishApproval(input, decision, false);
+    throw error;
+  }
+}
+
+/** Records what became of an approved step; a failed write must not hide the step's outcome. */
+async function finishApproval<T>(
+  input: TrustedActionInput<T>,
+  decision: TrustDecision,
+  succeeded: boolean,
+): Promise<void> {
+  if (!decision.approvalId || !input.approvals) return;
+  try {
+    await input.approvals.finish(asId<ApprovalId>(decision.approvalId), succeeded);
+  } catch (error) {
+    input.log.error('Could not record the end of an approved action', {
+      approvalId: decision.approvalId,
+      tool: input.tool,
+      error: serializeError(error),
+    });
   }
 }

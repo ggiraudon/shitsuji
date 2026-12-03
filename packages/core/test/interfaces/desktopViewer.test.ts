@@ -91,6 +91,17 @@ async function signIn(app: ReturnType<typeof setup>['app']): Promise<string> {
   return cookie!.split(';')[0]!;
 }
 
+/** The S63 web sign-in cookie the SPA holds; the Computer tab reuses it (S67). */
+async function signInWeb(app: ReturnType<typeof setup>['app']): Promise<string> {
+  const response = await app.request('/api/sign-in', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ key: KEY }),
+  });
+  expect(response.status).toBe(200);
+  return response.headers.getSetCookie()[0]!.split(';')[0]!;
+}
+
 describe('desktop viewer page and cookie (S51)', () => {
   it('refuses /desktop and its credentials until the owner signs in', async () => {
     const { app, credentials } = setup();
@@ -208,6 +219,48 @@ describe('desktop viewer page and cookie (S51)', () => {
     await control.take();
     const controlling = await app.request('/desktop/status', { headers: { cookie } });
     expect(await controlling.json()).toMatchObject({ mode: 'owner' });
+  });
+
+  it('uses the web session cookie for the Computer tab and redirects /desktop (S67)', async () => {
+    const { app, control } = setup();
+
+    // Still refused without any cookie: the relay is not loosened.
+    expect((await app.request('/desktop/status')).status).toBe(401);
+    expect(
+      (await app.request('/desktop', { headers: { cookie: 'shitsuji_session=nope' } })).status,
+    ).toBe(401);
+
+    const cookie = await signInWeb(app);
+
+    // The SPA's own "watch the desktop" bookmark lands on the Computer tab.
+    const redirect = await app.request('/desktop', { headers: { cookie } });
+    expect(redirect.status).toBe(302);
+    expect(redirect.headers.get('location')).toBe('/computer');
+
+    expect((await app.request('/desktop/status', { headers: { cookie } })).status).toBe(200);
+    const watching = await app.request('/desktop/credentials', { headers: { cookie } });
+    expect(await watching.json()).toEqual({ viewOnlyPassword: PASSWORD, mode: 'agent' });
+
+    const taken = await app.request('/desktop/take', {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost' },
+    });
+    expect(taken.status).toBe(200);
+    expect(control.status().mode).toBe('owner');
+    expect(
+      await (await app.request('/desktop/credentials', { headers: { cookie } })).json(),
+    ).toEqual({
+      viewOnlyPassword: PASSWORD,
+      fullControlPassword: FULL_PASSWORD,
+      mode: 'owner',
+    });
+
+    const given = await app.request('/desktop/give-back', {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost' },
+    });
+    expect(given.status).toBe(200);
+    expect(control.status().mode).toBe('agent');
   });
 
   it('refuses an expired cookie and clears it on logout', async () => {

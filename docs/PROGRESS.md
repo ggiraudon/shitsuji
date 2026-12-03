@@ -174,8 +174,9 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       The driver advertises `desktop: { accessibility: false, screenshots: true, takeControl: false }`;
       the conformance suite runs desktop tests only when claimed. The integration test launches Thunar,
       clicks, types a path and sees it in OCR. The desktop image adds `tesseract-ocr-eng`.
-      **Known risk:** Chromium input is `write_local` until the browser rules land in F09
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)); the owner accepted this for S53.)*
+      **Follow-up #136:** a committing pixel input in Chromium (click, double/right click, Enter/Space)
+      is now classified by the F09 rules and may ask; an unknown in-page target is `external`. Reads
+      stay `read` and a click in another app stays local.)*
 - [x] **S54** The accessibility tree: `desktop.inspect` and `desktop.act`
       *(`sandbox-protocol` and `sandboxd` expose tree, find, act and status routes. A Python AT-SPI
       helper (`python3-gi`, `gir1.2-atspi-2.0`, `python3-pyatspi`) runs as uid 1000 — the desktop
@@ -192,9 +193,8 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       the driver reports a helper that answered (no vision needed). The startup check logs which
       allowed apps publish a tree, a missing one is also in `/status`, and `/capabilities` claims
       accessibility only while the helper is up. Conformance and integration tests cover Thunar, the
-      terminal and Chromium, a real set_text/click and a stale ref after the window closes. The
-      Chromium input gap remains as recorded for S53
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
+      terminal and Chromium, a real set_text/click and a stale ref after the window closes. A Chromium
+      click by AT-SPI ref stays `write_local`; the `computer.act` pixel path is covered by #136.)*
 - [x] **S55** Take control and Give back
       *(`SandboxService` holds the `agent` | `owner` mode. In owner mode `computer.act` keeps only
       `screenshot` and `ocr`, `desktop.act` is refused, and screenshots/tree reads still work.
@@ -211,9 +211,8 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       screenshot, otherwise with a hint to use `desktop.inspect`. Every resume is a compare-and-set
       from `waiting`, so a double Give back cannot resume twice. Unit tests cover mode changes,
       refusals, expiry, restart and the double-resume guard; the API integration test takes control,
-      sends full-control pointer input, and sees the full stream close on Give back. The Chromium
-      input gap remains as recorded for S53
-      ([#136](https://github.com/ggiraudon/shitsuji/issues/136)).)*
+      sends full-control pointer input, and sees the full stream close on Give back. Chromium pixel
+      input is judged separately by the #136 follow-up recorded under S53.)*
 - [x] **S56** The desktop end to end
       *(The real Calc flow works through the tree: launch LibreOffice, find and click Calc, find A1/B1,
       focus and type with `desktop.act` (`type` plus `key`), save with `ctrl+s`, set the filename in
@@ -249,7 +248,20 @@ agent can reach the issues. Decisions Y1–Y4 are made.
       2026-11-30): real title, snapshot shape and budget, and read without refs. Paging and refs stay
       in the unit suites because a `data:` fixture cannot exercise them: its script-generated content
       is not in the accessibility tree and its URL cannot carry a 24k page.)*
-- [ ] **S59** Committing steps and the trust check
+- [x] **S59** Committing steps and the trust check
+      *(Protocol `/browser/act` and `/browser/inspect`; `browser.type`, `click`, `press`, `select`,
+      `check`, `upload`, `dialog` and the `act` batch are registered. `BrowserEffectClassifier` applies
+      F09's rules (same-site GET link, GET form and cookie banner are reads; POST form, committing label or
+      unknown target is external; payment is payment) from the target's own DOM facts, never page text.
+      A batch is sent one step at a time, so `BrowserStepBarrier` runs before every step and a takeover
+      stops it at the next one; at most one committing step is allowed and it must be last. External and
+      payment steps go through `TrustService`, so a card pauses the turn with the earlier fills kept, and
+      the error names the step that did not run. Actions answer a short change report (URL, title, dialog,
+      focus, small diff or "no visible change"); a navigation or a diff over 50 lines sends a fresh
+      snapshot that replaces the previous observation. Unit tests cover every classifier branch, the batch
+      rule, the per-step barrier, the approval pause, the adapter routes, the snapshot merge and dialog
+      handling. The Docker fixture shop (`browserCommit.int.test.ts`) is written but **not run yet**; it
+      needs the owner's approval for Docker.)*
 - [x] **S60** Browser takeover and profiles
       *(`browser.request_takeover` reuses S55 with a browser subject, named profiles live under
       `/data/browser-profiles`, and `BrowserStepBarrier` stops a batch at the next step. The Docker
@@ -272,9 +284,9 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       public `/api/session` tells the SPA. `/api/*` and `/api/events` accept the cookie as well as
       the Bearer key or ticket, and a state-changing request with a foreign `Origin` is 403. The app
       shell has Chat (`/`), Computer (`/computer`) and Usage (`/usage`) tabs, a bottom bar under
-      640 px, and the last two are placeholders until S67; the sign-out sits in the bar. The web
-      package itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in
-      page and tab routes are covered by component tests.)*
+      640 px, and the last two are filled by S67; the sign-out sits in the bar. The web package
+      itself (React + Vite) builds in `pnpm build`, dev-runs with a proxy, and its sign-in page
+      and tab routes are covered by component tests.)*
 - [x] **S64** Chat
       *(The owner's main chat, shared with Telegram: the newest messages load at the bottom and older
       ones page in with `before` at the top, replies stream from `turn.text_delta`, and a plain-words
@@ -285,7 +297,23 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       for streaming, Stop, steering, reconnect/resync and older pages.)*
 - [ ] **S65** Approvals and activity
 - [ ] **S66** Files and images
-- [ ] **S67** Computer and usage
+- [x] **S67** Computer and usage
+      *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the
+      S51 relay by default; **Take control** and **Give back** call the existing `/desktop/take`,
+      `/desktop/give-back` and `/desktop/credentials` routes with the S63 session cookie, which the
+      relay now accepts (the standalone viewer keeps its own cookie). The strip names the mode and
+      the agent's reason; keyboard and pointer input is enabled only in owner mode; the stream
+      closes while the tab or dock is hidden. At 1280 px and up a toggle docks the desktop beside
+      the chat and remembers the choice in localStorage for that device. A takeover request from
+      the chat reports through `useComputerActions()` and opens `/computer?take=1`; the S64 chat
+      card renders the **Open Computer** button. `/desktop` with the web session redirects to
+      `/computer`. Usage shows this month's spend by UTC day and purpose from `/api/usage` and
+      recent tool receipts from `/api/activity`; `/api/usage` does not report the configured
+      monthly limit yet, so it is not invented. Component tests cover watch-only by default,
+      Take control and Give back, the dock and its persistence, the redirect and Usage; the relay's
+      no-cookie refusal was already covered by the S51/S63 tests, and a web-session test is added.
+      The Docker viewer check is written in `viewer.int.test.ts` (guarded by Docker availability)
+      but was not run here.)*
 - [ ] **S68** Phone and install
 - [ ] **S69** Live use
 
@@ -353,6 +381,8 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
 
 - [ ] Chat, Stop, approvals and task cards work and stay in sync with Telegram.
 - [ ] Take control lets you click and type in the agent's desktop, and Give back resumes the agent.
+      *(S67 wires Take control in the Computer tab and covers the mode switch in component tests; the
+      live click-and-type check moves to S69.)*
 - [ ] Secrets typed in settings never come back from the API (only "configured: yes").
 - [ ] Every API route rejects requests without the owner key.
 - [ ] A routine paused after three failures shows "Paused · after 3 failures", and its runs list opens each failed
