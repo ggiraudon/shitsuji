@@ -283,7 +283,15 @@ The web UI, from [15-web-ui-pass-plan.md](15-web-ui-pass-plan.md).
       turn and the transcript. Markdown renders with raw HTML off and links in a new tab (U1), and the
       session cookie is checked on load so a reload stays signed in. Component tests use a fake socket
       for streaming, Stop, steering, reconnect/resync and older pages.)*
-- [ ] **S65** Approvals and activity
+- [x] **S65** Approvals and activity
+      *(Pending approvals load with the chat and `approval.requested` adds a card naming the action,
+      target and reason; Approve/Deny answers by id with the session cookie, and `approval.resolved`
+      closes the card even when Telegram answered it. A badge counts the cards scrolled out of view.
+      Each reply shows its turn's tool steps from `/api/activity` with the tool, target, outcome and
+      time in an expandable list, with live steps from the tool events while it streams. A takeover
+      request card opens the Computer tab through `useComputerActions()` on `/computer?take=1`.
+      Component tests cover the card, the Telegram-side close, the badge, stored and live steps and the
+      takeover button; an API test answers the same approval with the browser cookie.)*
 - [ ] **S66** Files and images
 - [x] **S67** Computer and usage
       *(The Computer tab loads the pinned noVNC client from `/desktop/vendor/novnc` and watches the

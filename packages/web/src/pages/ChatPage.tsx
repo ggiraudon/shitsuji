@@ -1,10 +1,30 @@
+import { useEffect, useState } from 'react';
+import { useComputerActions } from '../computer/TakeoverContext';
 import { ChatThread } from '../chat/ChatThread';
 import { Composer } from '../chat/Composer';
 import { useChat } from '../chat/useChat';
 
-/** The owner's main chat, shared with Telegram (U4): history, streaming, steering and Stop (S64). */
+/**
+ * The owner's main chat, shared with Telegram (U4): history, streaming, steering, Stop (S64), the
+ * approval cards, a turn's tool steps and the takeover request (S65).
+ */
 export function ChatPage() {
   const chat = useChat();
+  const { request, reportTakeoverRequest, clearTakeoverRequest, openComputer } =
+    useComputerActions();
+  const [atBottom, setAtBottom] = useState(true);
+  const [scrollRequest, setScrollRequest] = useState(0);
+
+  useEffect(() => {
+    if (chat.takeover) reportTakeoverRequest(chat.takeover);
+  }, [chat.takeover, reportTakeoverRequest]);
+
+  const pending = chat.approvals.length;
+
+  function showApprovals(): void {
+    setAtBottom(true);
+    setScrollRequest((current) => current + 1);
+  }
 
   return (
     <section className="chat" aria-labelledby="chat-title">
@@ -42,8 +62,25 @@ export function ChatPage() {
           hasOlder={chat.hasOlder}
           loadingOlder={chat.loadingOlder}
           onLoadOlder={() => void chat.loadOlder()}
+          approvals={chat.approvals}
+          decidingId={chat.decidingId}
+          approvalError={chat.approvalError}
+          onDecide={(id, decision) => void chat.decide(id, decision)}
+          steps={chat.steps}
+          liveSteps={chat.liveSteps}
+          takeover={request}
+          onOpenComputer={() => openComputer({ takeControl: true })}
+          onDismissTakeover={clearTakeoverRequest}
+          scrollRequest={scrollRequest}
+          onStickChange={setAtBottom}
         />
       )}
+
+      {pending > 0 && !atBottom ? (
+        <button type="button" className="approval-badge" onClick={showApprovals}>
+          {pending === 1 ? '1 approval needs you' : `${pending} approvals need you`}
+        </button>
+      ) : null}
 
       <Composer
         running={chat.running}
