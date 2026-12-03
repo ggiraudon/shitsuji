@@ -484,6 +484,12 @@ export class ShitsujiEgress implements SandboxEgress {
   }
 }
 
+/**
+ * How long OCR may take. sandboxd gives the screen capture and tesseract 20 s each, so the 10 s
+ * unary default gave up on a slow machine while the daemon was still reading (#197).
+ */
+export const DESKTOP_OCR_TIMEOUT_MS = 45_000;
+
 /** Desktop endpoints from S53; the client validates every reply with the protocol schemas. */
 export class ShitsujiDesktop implements DesktopCapability {
   readonly screenshots = true;
@@ -599,6 +605,7 @@ export class ShitsujiDesktop implements DesktopCapability {
       SANDBOX_ROUTES.desktopOcr,
       desktopOcrReplySchema,
       desktopOcrRequestSchema.parse({ ...(opts.region && { region: opts.region }) }),
+      DESKTOP_OCR_TIMEOUT_MS,
     );
     return { text: reply.text };
   }
